@@ -70,6 +70,7 @@ module addend_adder (
                         sign_bit[0] = 1'b1;
                     end
                 end
+                default: sign_bit = 'dx;
             endcase
             /* verilator lint_on CASEINCOMPLETE */
         end    
@@ -184,8 +185,8 @@ module addend_adder (
             endcase
         end else begin
             for (int i = 0; i < 2; i++) begin
-                pp_arrange[0] = {27'd0, pp[0]};
-                pp_arrange[1] = {{27{pp[0][47] | pp[1][47]}}, pp[1]};
+                pp_arrange[0] = {26'd0, pp[0]};
+                pp_arrange[1] = {{26{pp[0][47] | pp[1][47]}}, pp[1]};
             end
         end
     end

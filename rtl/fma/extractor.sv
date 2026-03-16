@@ -16,7 +16,6 @@ module extractor (
     output logic [3:0] a_zero,
     output logic [3:0] b_zero,
     output logic       mix,
-    output logic       fp,
 
     output logic [31:0] a_mant,
     output logic [31:0] b_mant,
@@ -32,7 +31,6 @@ module extractor (
     logic [3:0] a_subnormal, b_subnormal, c_subnormal;
 
     assign mix = (mode[3] == 'b0) ? 'b1 : 'b0;
-    assign fp = (mode == MIXED_INT4 || mode == MIXED_INT8) ? 'b0 : 'b1;
     assign c_dtype  = (mode == MIXED_INT4 || mode == MIXED_INT8) ? INT32 : 
                     (mode == MIXED_FP8_FP16 || mode == MULTIPLE_FP16) ? FP16 : 
                     (mode == MIXED_FP8_BF16 || mode == MULTIPLE_BF16) ? BF16 : 

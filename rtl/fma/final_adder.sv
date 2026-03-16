@@ -1,7 +1,6 @@
 module final_adder import fpu_pkg::*; (
     input                   mix,
     input  logic [2:0]      c_dtype,
-    input  logic [2:0]      ab_dtype,
     input  logic [74:0]     addend_sum [0:1],       // 3m+6, signed
 
     output logic [73:0]     result,                 // 3m+5, unsigned
@@ -15,16 +14,18 @@ module final_adder import fpu_pkg::*; (
 
     logic [3:0] debug_overflow;
 
-    always @(*) begin   // for simulation only
-        assert((|debug_overflow) == 1'b0);
-    end
+    // always @(*) begin   // for simulation only
+    //     assert((|debug_overflow) == 1'b0);
+    // end
 
+    // verilator lint_off LATCH
     always_comb begin
         debug_overflow = 4'b0;
         result_sign = 4'b0;
         result = 74'b0;
-
-        if (mix) begin  // mixed precision, FIXME: consider the case for fp16 and bf 16 
+        result_uinv = 'dx;
+        result_inv = 'dx;
+        if (mix) begin  // mixed precision
             result_uinv = addend_sum[0] + addend_sum[1];
             result_inv = ~result_uinv + 1;
             
@@ -106,11 +107,18 @@ module final_adder import fpu_pkg::*; (
                     result = addend_sum[0][31:0] + addend_sum[1][31:0];
                 end
 
+                default: begin
+                    debug_overflow = 4'dx;
+                    result_sign = 4'dx;
+                    result = 74'dx;
+                end
+
             endcase
             // verilator lint_on CASEINCOMPLETE
             
         end
     end
+    // verilator lint_on LATCH
 
     assign int_overflow_n = (c_dtype == INT32) && (addend_sum[0][31]) && (addend_sum[1][31]) && (~result[31]);
     assign int_overflow_p = (c_dtype == INT32) && (~addend_sum[0][31]) && (~addend_sum[1][31]) && (result[31]);

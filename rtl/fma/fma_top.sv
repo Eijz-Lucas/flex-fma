@@ -44,7 +44,7 @@ module fma_top import fpu_pkg::*; (
     logic [2:0]     ab_dtype;
     logic [3:0]     a_nan, b_nan, c_nan;
     logic [3:0]     a_inf, b_inf, c_inf;
-    logic           mix, fp;
+    logic           mix;
     logic [31:0]    a_mant, b_mant, c_mant;
     logic [19:0]    a_exp, b_exp, c_exp;
     logic [3:0]     a_sign, b_sign, c_sign;
@@ -55,10 +55,10 @@ module fma_top import fpu_pkg::*; (
 
     logic [27:0]    postalign_exp;
     logic [27:0]    shift_amount_a;
-    logic [27:0]    shift_amount_prod;
+    logic [19:0]    shift_amount_prod;
     logic [3:0]     lshift_stop_a;
     logic [3:0]     rshift_stop_a;
-    logic [3:0]     rshift_stop_prod;
+    logic [1:0]     rshift_stop_prod;
 
     logic [3:0]     mode_s1;
     logic [1:0]     round_mode_s1;
@@ -68,7 +68,7 @@ module fma_top import fpu_pkg::*; (
     logic [2:0]     ab_dtype_s1;
     logic [3:0]     a_nan_s1, b_nan_s1, c_nan_s1;
     logic [3:0]     a_inf_s1, b_inf_s1, c_inf_s1;
-    logic           mix_s1, fp_s1;
+    logic           mix_s1;
     logic [31:0]    c_mant_s1;
     logic [19:0]    a_exp_s1, b_exp_s1, c_exp_s1;
     logic [3:0]     a_sign_s1, b_sign_s1, c_sign_s1;
@@ -79,12 +79,11 @@ module fma_top import fpu_pkg::*; (
 
     logic [27:0]    postalign_exp_s1;
     logic [27:0]    shift_amount_a_s1;
-    logic [27:0]    shift_amount_prod_s1;
+    logic [19:0]    shift_amount_prod_s1;
     logic [3:0]     lshift_stop_a_s1;
     logic [3:0]     rshift_stop_a_s1;
-    logic [3:0]     rshift_stop_prod_s1;
+    logic [1:0]     rshift_stop_prod_s1;
 
-    `UNUSED_VAR(fp_s1)
     `UNUSED_VAR(a_exp_s1)
     `UNUSED_VAR(b_exp_s1)
     `UNUSED_VAR(c_exp_s1)
@@ -117,7 +116,6 @@ module fma_top import fpu_pkg::*; (
         .a_zero             (a_zero),
         .b_zero             (b_zero),
         .mix                (mix),
-        .fp                 (fp),
         .a_mant             (a_mant), 
         .b_mant             (b_mant), 
         .c_mant             (c_mant),
@@ -161,9 +159,9 @@ module fma_top import fpu_pkg::*; (
 
     localparam DATAW_STAGE1 = 
         4 + 2 + 1 + // mode, round_mode, fp32_high
-        3 + 3 + 4*3 + 4*3 + 1 + 1 + 32 + 20*3 + 4*3 + 4*2 + // c_dtype, ab_dtype, a_nan, b_nan, c_nan, a_inf, b_inf, c_inf, mix, fp, c_mant, a_exp, b_exp, c_exp, a_sign, b_sign, c_sign, a_zero, b_zero
+        3 + 3 + 4*3 + 4*3 + 1 + 32 + 20*3 + 4*3 + 4*2 + // c_dtype, ab_dtype, a_nan, b_nan, c_nan, a_inf, b_inf, c_inf, mix, c_mant, a_exp, b_exp, c_exp, a_sign, b_sign, c_sign, a_zero, b_zero
         18*4 + 25*4 + // pp_0_s0, pp_1_s0
-        28 + 28 + 28 + 4 + 4 + 4; // postalign_exp, shift_amount_a, shift_amount_prod, lshift_stop_a, rshift_stop_a, rshift_stop_prod
+        28 + 28 + 20 + 4 + 4 + 2; // postalign_exp, shift_amount_a, shift_amount_prod, lshift_stop_a, rshift_stop_a, rshift_stop_prod
 
     pipe_register #(
         .DATAW              (DATAW_STAGE1)
@@ -176,13 +174,13 @@ module fma_top import fpu_pkg::*; (
         .ready_out          (pipeline_ready[1]),
         .data_in            ({
             mode, round_mode, fp32_high,
-            c_dtype, ab_dtype, a_nan, b_nan, c_nan, a_inf, b_inf, c_inf, mix, fp, c_mant, a_exp, b_exp, c_exp, a_sign, b_sign, c_sign, a_zero, b_zero,
+            c_dtype, ab_dtype, a_nan, b_nan, c_nan, a_inf, b_inf, c_inf, mix, c_mant, a_exp, b_exp, c_exp, a_sign, b_sign, c_sign, a_zero, b_zero,
             pp_0_s0[0], pp_0_s0[1], pp_0_s0[2], pp_0_s0[3], pp_1_s0[0], pp_1_s0[1], pp_1_s0[2], pp_1_s0[3],
             postalign_exp, shift_amount_a, shift_amount_prod, lshift_stop_a, rshift_stop_a, rshift_stop_prod
         }),
         .data_out           ({
             mode_s1, round_mode_s1, fp32_high_s1,
-            c_dtype_s1, ab_dtype_s1, a_nan_s1, b_nan_s1, c_nan_s1, a_inf_s1, b_inf_s1, c_inf_s1, mix_s1, fp_s1,
+            c_dtype_s1, ab_dtype_s1, a_nan_s1, b_nan_s1, c_nan_s1, a_inf_s1, b_inf_s1, c_inf_s1, mix_s1,
             c_mant_s1, a_exp_s1, b_exp_s1, c_exp_s1, a_sign_s1, b_sign_s1, c_sign_s1, a_zero_s1, b_zero_s1, 
             pp_0_s0_s1[0], pp_0_s0_s1[1], pp_0_s0_s1[2], pp_0_s0_s1[3], pp_1_s0_s1[0], pp_1_s0_s1[1], pp_1_s0_s1[2], pp_1_s0_s1[3],
             postalign_exp_s1, shift_amount_a_s1, shift_amount_prod_s1, lshift_stop_a_s1, rshift_stop_a_s1, rshift_stop_prod_s1
@@ -197,9 +195,7 @@ module fma_top import fpu_pkg::*; (
 
     logic [48:0]    pp_final_s1 [0:1];
     logic [36:0]    pp_final_s1_r [0:1];
-    logic           sticky_prod_alig_s1;
     logic [73:0]    postalign_mant_addend_s1;
-    logic [3:0]     sticky_add_alig_s1;
 
     logic [1:0]     round_mode_s2;
     logic [2:0]     c_dtype_s2;
@@ -210,9 +206,7 @@ module fma_top import fpu_pkg::*; (
     logic           mix_s2;
     logic [3:0]     a_sign_s2, b_sign_s2, c_sign_s2;
     logic [48:0]    pp_final_s2 [0:1];
-    logic           sticky_prod_alig_s2;
     logic [73:0]    postalign_mant_addend_s2;
-    logic [3:0]     sticky_add_alig_s2;
     logic [27:0]    postalign_exp_s2;
     logic [3:0]     lshift_stop_a_s2;
 
@@ -240,22 +234,18 @@ module fma_top import fpu_pkg::*; (
         .pp_1_s0            (pp_1_s0_s1), 
         .pp_fp32_low        (pp_final_s1_r),    // low 36bit partial product for fp32 multiplication, from the last output of `pp_final`
         
-        .pp_final           (pp_final_s1),
-        .sticky_sft_out     (sticky_prod_alig_s1)
+        .pp_final           (pp_final_s1)
     );
 
     addend_aligner u_addend_aligner (
         .mode               (mode_s1),
-        .mix                (mix_s1),
-        .c_dtype            (c_dtype_s1),
         .ab_dtype           (ab_dtype_s1),
         .mant_a             (c_mant_s1),
         .shift_amount_a     (shift_amount_a_s1),
         .lshift_stop_a      (lshift_stop_a_s1),
         .rshift_stop_a      (rshift_stop_a_s1),
 
-        .postalign_mant_a   (postalign_mant_addend_s1),
-        .sticky_shift_out   (sticky_add_alig_s1)
+        .postalign_mant_a   (postalign_mant_addend_s1)
     );
 
     // filter pipeline
@@ -265,7 +255,7 @@ module fma_top import fpu_pkg::*; (
     localparam DATAW_STAGE2 = 
         2 + 3 + 3 + 4*3 + 4*3 + 1 + 4*3 + 4*2 + // round_mode_s1, c_dtype_s1, ab_dtype_s1, a_nan_s1, b_nan_s1, c_nan_s1, a_inf_s1, b_inf_s1, c_inf_s1, mix_s1, a_sign_s1, b_sign_s1, c_sign_s1, a_zero_s1, b_zero_s1, 
         49*2 + // pp_final_s1
-        74 + 28 + 4 + 1 + 4; // postalign_mant_addend_s1, postalign_exp_s1, lshift_stop_a_s1, sticky_prod_alig_s1, sticky_add_alig_s1
+        74 + 28 + 4; // postalign_mant_addend_s1, postalign_exp_s1, lshift_stop_a_s1
     
     pipe_register #(
         .DATAW              (DATAW_STAGE2)
@@ -279,12 +269,12 @@ module fma_top import fpu_pkg::*; (
         .data_in            ({
             round_mode_s1, c_dtype_s1, ab_dtype_s1, a_nan_s1, b_nan_s1, c_nan_s1, a_inf_s1, b_inf_s1, c_inf_s1, mix_s1, a_sign_s1, b_sign_s1, c_sign_s1, a_zero_s1, b_zero_s1,
             pp_final_s1[0], pp_final_s1[1],
-            postalign_mant_addend_s1, postalign_exp_s1, lshift_stop_a_s1, sticky_prod_alig_s1, sticky_add_alig_s1
+            postalign_mant_addend_s1, postalign_exp_s1, lshift_stop_a_s1
         }),
         .data_out           ({
             round_mode_s2, c_dtype_s2, ab_dtype_s2, a_nan_s2, b_nan_s2, c_nan_s2, a_inf_s2, b_inf_s2, c_inf_s2, mix_s2, a_sign_s2, b_sign_s2, c_sign_s2, a_zero_s2, b_zero_s2,
             pp_final_s2[0], pp_final_s2[1], 
-            postalign_mant_addend_s2, postalign_exp_s2, lshift_stop_a_s2, sticky_prod_alig_s2, sticky_add_alig_s2
+            postalign_mant_addend_s2, postalign_exp_s2, lshift_stop_a_s2
         })
     );
 
@@ -314,8 +304,6 @@ module fma_top import fpu_pkg::*; (
     logic           mix_s3;
     logic [3:0]     a_sign_s3, b_sign_s3, c_sign_s3;
     logic [3:0]     a_zero_s3, b_zero_s3;
-    logic           sticky_prod_alig_s3;
-    logic [3:0]     sticky_add_alig_s3;
     logic [27:0]    postalign_exp_s3;
     logic [3:0]     lshift_stop_a_s3;
 
@@ -338,7 +326,6 @@ module fma_top import fpu_pkg::*; (
     final_adder u_final_adder (
         .mix                    (mix_s2),    
         .c_dtype                (c_dtype_s2),    
-        .ab_dtype               (ab_dtype_s2),        
         .addend_sum             (addend_sum),
 
         .result                 (result_unnorm_s2),
@@ -359,7 +346,7 @@ module fma_top import fpu_pkg::*; (
 
     localparam DATAW_STAGE3 = 
         2 + 3 + 3 + 4*3 + 4*3 + 1 + 4*3 + 4*2 + // round_mode_s2, c_dtype_s2, ab_dtype_s2, a_nan_s2, b_nan_s2, c_nan_s2, a_inf_s2, b_inf_s2, c_inf_s2, mix_s2, a_sign_s2, b_sign_s2, c_sign_s2 a_zero_s2, b_zero_s2
-        28 + 4 + 1 + 4 + 2 + // postalign_exp_s2, lshift_stop_a_s2, sticky_prod_alig_s2, sticky_add_alig_s2, int_overflow_p, int_overflow_n,
+        28 + 4 + 2 + // postalign_exp_s2, lshift_stop_a_s2, int_overflow_p, int_overflow_n,
         74 + 4 + 20 + 4; // result_unnorm_s2, result_sign_s2, loc_s2, no_one_s2
 
     pipe_register #(
@@ -373,12 +360,12 @@ module fma_top import fpu_pkg::*; (
         .ready_out          (pipeline_ready[3]),
         .data_in            ({
             round_mode_s2, c_dtype_s2, ab_dtype_s2, a_nan_s2, b_nan_s2, c_nan_s2, a_inf_s2, b_inf_s2, c_inf_s2, mix_s2, a_sign_s2, b_sign_s2, c_sign_s2, a_zero_s2, b_zero_s2,
-            postalign_exp_s2, lshift_stop_a_s2, sticky_prod_alig_s2, sticky_add_alig_s2, int_overflow_p, int_overflow_n,
+            postalign_exp_s2, lshift_stop_a_s2, int_overflow_p, int_overflow_n,
             result_unnorm_s2, result_sign_s2, loc_s2, no_one_s2
         }),
         .data_out           ({
             round_mode_s3, c_dtype_s3, ab_dtype_s3, a_nan_s3, b_nan_s3, c_nan_s3, a_inf_s3, b_inf_s3, c_inf_s3, mix_s3, a_sign_s3, b_sign_s3, c_sign_s3, a_zero_s3, b_zero_s3,
-            postalign_exp_s3, lshift_stop_a_s3, sticky_prod_alig_s3, sticky_add_alig_s3, int_overflow_p_s3, int_overflow_n_s3,
+            postalign_exp_s3, lshift_stop_a_s3, int_overflow_p_s3, int_overflow_n_s3,
             result_unnorm_s3, result_sign_s3, loc_s3, no_one_s3
         })
     );
@@ -412,8 +399,6 @@ module fma_top import fpu_pkg::*; (
         .a_zero                 (a_zero_s3),
         .b_zero                 (b_zero_s3),
         .postalign_exp          (postalign_exp_s3),
-        .sticky_sft_out_addend  (sticky_add_alig_s3),
-        .sticky_sft_out_prod    (sticky_prod_alig_s3),
         .int_overflow_p         (int_overflow_p_s3),
         .int_overflow_n         (int_overflow_n_s3),
         

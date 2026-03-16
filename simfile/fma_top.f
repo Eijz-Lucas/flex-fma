@@ -16,6 +16,3 @@ rtl/fma/final_adder.sv
 rtl/fma/normalizer.sv
 rtl/fma/pipe_register.sv
 rtl/fma/fma_top.sv
-
-testbench/fma_top/sig_pkg.sv
-testbench/fma_top/testbench_top.sv

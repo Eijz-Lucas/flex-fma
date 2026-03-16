@@ -1,3 +1,4 @@
+//FIXME there are bugs for handle infinity and nan in mixed and standard mode
 module normalizer
     import fpu_pkg::*;
 (
@@ -21,9 +22,6 @@ module normalizer
     input logic [ 3:0] a_zero,
     input logic [ 3:0] b_zero,
     input logic [27:0] postalign_exp,
-    // input logic [ 3:0] lshift_stop_addend,
-    input logic [ 3:0] sticky_sft_out_addend,
-    input logic        sticky_sft_out_prod,
     input logic        int_overflow_p,
     input logic        int_overflow_n,
 
@@ -347,21 +345,9 @@ module normalizer
         end
     end
 
-    logic [24:0] r_sft_out_seg_1;  //m+2, used for generate sticky bit
-    logic [11:0] r_sft_out_seg_2                                                        [0:1];
-    logic [ 3:0] r_sft_out_seg_4                                                        [0:3];
     logic [74:0] mant_extended_seg_1;  //3m+5+1, 1 bit used for judge lza correct or not
     logic [35:0] mant_extended_seg_2                                                    [0:1];
     logic [11:0] mant_extended_seg_4                                                    [0:3];
-    logic        guard_bit_seg_1;
-    logic        round_bit_seg_1;
-    logic        sticky_bit_seg_1;
-    logic [ 1:0] guard_bit_seg_2;
-    logic [ 1:0] round_bit_seg_2;
-    logic [ 1:0] sticky_bit_seg_2;
-    logic [ 3:0] round_bit_seg_4;
-    logic [ 3:0] guard_bit_seg_4;
-    logic [ 3:0] sticky_bit_seg_4;
     logic        anticipate_right_seg_1;  //1:anticipate right; 0:anticipate wrong
     logic [ 1:0] anticipate_right_seg_2;
     logic [ 3:0] anticipate_right_seg_4;
@@ -370,19 +356,19 @@ module normalizer
         if (seg_num == 'd1) begin
             case (normalize_case[0])
                 EXP_LTE_ZERO: begin
-                    {mant_extended_seg_1, r_sft_out_seg_1} = {1'd0, mant_seg_1, 25'd0} >> r_sft_amt_seg_1;
+                    {mant_extended_seg_1} = {1'd0, mant_seg_1} >> r_sft_amt_seg_1;
                 end
                 EXP_LTE_LZA, EXP_GT_LZA: begin
-                    {mant_extended_seg_1, r_sft_out_seg_1} = {
-                        ({1'd0, mant_seg_1} << l_sft_amt_seg_1), 25'd0
+                    {mant_extended_seg_1} = {
+                        ({1'd0, mant_seg_1} << l_sft_amt_seg_1)
                     };
                 end
                 default: begin
-                    {mant_extended_seg_1, r_sft_out_seg_1} = 'dx;
+                    {mant_extended_seg_1} = 'dx;
                 end
             endcase
         end else begin
-            {mant_extended_seg_1, r_sft_out_seg_1} = 'dx;
+            {mant_extended_seg_1} = 'dx;
         end
     end
 
@@ -391,21 +377,21 @@ module normalizer
             for (int i = 0; i < 2; i++) begin
                 case (normalize_case[i])
                     EXP_LTE_ZERO: begin
-                        {mant_extended_seg_2[i], r_sft_out_seg_2[i]} = {1'd0, mant_seg_2[i], 12'd0} >> r_sft_amt_seg_2[i];
+                        {mant_extended_seg_2[i]} = {1'd0, mant_seg_2[i]} >> r_sft_amt_seg_2[i];
                     end
                     EXP_LTE_LZA, EXP_GT_LZA: begin
-                        {mant_extended_seg_2[i], r_sft_out_seg_2[i]} = {
-                            ({1'd0, mant_seg_2[i]} << l_sft_amt_seg_2[i]), 12'd0
+                        {mant_extended_seg_2[i]} = {
+                            ({1'd0, mant_seg_2[i]} << l_sft_amt_seg_2[i])
                         };
                     end
                     default: begin
-                        {mant_extended_seg_2[i], r_sft_out_seg_2[i]} = 'dx;
+                        {mant_extended_seg_2[i]} = 'dx;
                     end
                 endcase
             end
         end else begin
             for (int i = 0; i < 2; i++) begin
-                {mant_extended_seg_2[i], r_sft_out_seg_2[i]} = 'dx;
+                {mant_extended_seg_2[i]} = 'dx;
             end
         end
     end
@@ -415,21 +401,21 @@ module normalizer
             for (int i = 0; i < 4; i++) begin
                 case (normalize_case[i])
                     EXP_LTE_ZERO: begin
-                        {mant_extended_seg_4[i], r_sft_out_seg_4[i]} = {1'd0, mant_seg_4[i], 4'd0} >> r_sft_amt_seg_4[i];
+                        {mant_extended_seg_4[i]} = {1'd0, mant_seg_4[i]} >> r_sft_amt_seg_4[i];
                     end
                     EXP_LTE_LZA, EXP_GT_LZA: begin
-                        {mant_extended_seg_4[i], r_sft_out_seg_4[i]} = {
-                            ({1'd0, mant_seg_4[i]} << l_sft_amt_seg_4[i]), 4'd0
+                        {mant_extended_seg_4[i]} = {
+                            ({1'd0, mant_seg_4[i]} << l_sft_amt_seg_4[i])
                         };
                     end
                     default: begin
-                        {mant_extended_seg_4[i], r_sft_out_seg_4[i]} = 'dx;
+                        {mant_extended_seg_4[i]} = 'dx;
                     end
                 endcase
             end
         end else begin
             for (int i = 0; i < 4; i++) begin
-                {mant_extended_seg_4[i], r_sft_out_seg_4[i]} = 'dx;
+                {mant_extended_seg_4[i]} = 'dx;
             end
         end
     end
@@ -478,119 +464,6 @@ module normalizer
         end
     end
 
-    always_comb begin
-        if (seg_num == 'd1) begin
-            case (c_dtype)
-                FP16: begin
-                    guard_bit_seg_1  = mant_extended_seg_1[74-MANT_FP16-2];
-                    round_bit_seg_1  = mant_extended_seg_1[74-MANT_FP16-3];
-                    sticky_bit_seg_1 = |{mant_extended_seg_1[74-MANT_FP16-4:0], r_sft_out_seg_1};
-                    if ((normalize_case[0] == EXP_GT_LZA) && (~anticipate_right_seg_1)) begin
-                        guard_bit_seg_1 = mant_extended_seg_1[74-MANT_FP16-1];
-                        round_bit_seg_1 = mant_extended_seg_1[74-MANT_FP16-2];
-                        sticky_bit_seg_1 = |{mant_extended_seg_1[74-MANT_FP16-3:0], r_sft_out_seg_1};
-                    end
-                end
-                BF16: begin
-                    guard_bit_seg_1  = mant_extended_seg_1[74-MANT_BF16-2];
-                    round_bit_seg_1  = mant_extended_seg_1[74-MANT_BF16-3];
-                    sticky_bit_seg_1 = |{mant_extended_seg_1[74-MANT_BF16-4:0], r_sft_out_seg_1};
-                    if ((normalize_case[0] == EXP_GT_LZA) && (~anticipate_right_seg_1)) begin
-                        guard_bit_seg_1 = mant_extended_seg_1[74-MANT_BF16-1];
-                        round_bit_seg_1 = mant_extended_seg_1[74-MANT_BF16-2];
-                        sticky_bit_seg_1 = |{mant_extended_seg_1[74-MANT_BF16-3:0], r_sft_out_seg_1};
-                    end
-                end
-                FP32: begin
-                    guard_bit_seg_1  = mant_extended_seg_1[74-MANT_FP32-2];
-                    round_bit_seg_1  = mant_extended_seg_1[74-MANT_FP32-3];
-                    sticky_bit_seg_1 = |{mant_extended_seg_1[74-MANT_FP32-4:0], r_sft_out_seg_1};
-                    if ((normalize_case[0] == EXP_GT_LZA) && (~anticipate_right_seg_1)) begin
-                        guard_bit_seg_1 = mant_extended_seg_1[74-MANT_FP32-1];
-                        round_bit_seg_1 = mant_extended_seg_1[74-MANT_FP32-2];
-                        sticky_bit_seg_1 = |{mant_extended_seg_1[74-MANT_FP32-3:0], r_sft_out_seg_1};
-                    end
-                end
-                default: begin
-                    guard_bit_seg_1  = 'dx;
-                    round_bit_seg_1  = 'dx;
-                    sticky_bit_seg_1 = 'dx;
-                end
-            endcase
-            sticky_bit_seg_1 = sticky_bit_seg_1 | sticky_sft_out_addend[0] | sticky_sft_out_prod;
-        end else begin
-            guard_bit_seg_1  = 'dx;
-            round_bit_seg_1  = 'dx;
-            sticky_bit_seg_1 = 'dx;
-        end
-    end
-
-    always_comb begin
-        if (seg_num == 'd2) begin
-            for (int i = 0; i < 2; i++) begin
-                case (c_dtype)
-                    FP16: begin
-                        guard_bit_seg_2[i] = mant_extended_seg_2[i][35-MANT_FP16-2];
-                        round_bit_seg_2[i] = mant_extended_seg_2[i][35-MANT_FP16-3];
-                        sticky_bit_seg_2[i] = |{mant_extended_seg_2[i][35-MANT_FP16-4:0], r_sft_out_seg_2[i]};
-                        if (normalize_case[i] == EXP_GT_LZA && (~anticipate_right_seg_2[i])) begin
-                            guard_bit_seg_2[i] = mant_extended_seg_2[i][35-MANT_FP16-1];
-                            round_bit_seg_2[i] = mant_extended_seg_2[i][35-MANT_FP16-2];
-                            sticky_bit_seg_2[i] = |{mant_extended_seg_2[i][35-MANT_FP16-3:0], r_sft_out_seg_2[i]};
-                        end
-                    end
-                    BF16: begin
-                        guard_bit_seg_2[i] = mant_extended_seg_2[i][35-MANT_BF16-2];
-                        round_bit_seg_2[i] = mant_extended_seg_2[i][35-MANT_BF16-3];
-                        sticky_bit_seg_2[i] = |{mant_extended_seg_2[i][35-MANT_BF16-4:0], r_sft_out_seg_2[i]};
-                        if (normalize_case[i] == EXP_GT_LZA && (~anticipate_right_seg_2[i])) begin
-                            guard_bit_seg_2[i] = mant_extended_seg_2[i][35-MANT_BF16-1];
-                            round_bit_seg_2[i] = mant_extended_seg_2[i][35-MANT_BF16-2];
-                            sticky_bit_seg_2[i] = |{mant_extended_seg_2[i][35-MANT_BF16-3:0], r_sft_out_seg_2[i]};
-                        end
-                    end
-                    default: begin
-                        guard_bit_seg_2[i]  = 'dx;
-                        round_bit_seg_2[i]  = 'dx;
-                        sticky_bit_seg_2[i] = 'dx;
-                    end
-                endcase
-                sticky_bit_seg_2[i] = sticky_bit_seg_2[i] | sticky_sft_out_addend[i];
-            end
-        end else begin
-            for (int i = 0; i < 2; i++) begin
-                guard_bit_seg_2  = 'dx;
-                round_bit_seg_2  = 'dx;
-                sticky_bit_seg_2 = 'dx;
-            end
-        end
-    end
-
-    always_comb begin
-        if (seg_num == 'd3) begin
-            for (int i = 0; i < 4; i++) begin
-                guard_bit_seg_4[i] = mant_extended_seg_4[i][11-MANT_FP8-2];
-                round_bit_seg_4[i] = mant_extended_seg_4[i][11-MANT_FP8-3];
-                sticky_bit_seg_4[i] = |{mant_extended_seg_4[i][11-MANT_FP8-4:0], r_sft_out_seg_4[i]};
-                if (normalize_case[i] == EXP_GT_LZA && (~anticipate_right_seg_4[i])) begin
-                    guard_bit_seg_4[i] = mant_extended_seg_4[i][11-MANT_FP8-1];
-                    round_bit_seg_4[i] = mant_extended_seg_4[i][11-MANT_FP8-2];
-                    sticky_bit_seg_4[i] = |{mant_extended_seg_4[i][11-MANT_FP8-3:0], r_sft_out_seg_4[i]};
-                end
-                sticky_bit_seg_4[i] = sticky_bit_seg_4[i] | sticky_sft_out_addend[i];
-            end
-        end else begin
-            for (int i = 0; i < 4; i++) begin
-                guard_bit_seg_4  = 'dx;
-                round_bit_seg_4  = 'dx;
-                sticky_bit_seg_4 = 'dx;
-            end
-        end
-    end
-
-    logic        round_up_seg_1;
-    logic [ 1:0] round_up_seg_2;
-    logic [ 3:0] round_up_seg_4;
     logic [24:0] mant_round_up_seg_1;  //m+2(1 bit used for inhibit bit, 1 bit for carry out)
     logic [11:0] mant_round_up_seg_2                                                         [0:1];
     logic [ 3:0] mant_round_up_seg_4                                                         [0:3];
@@ -600,134 +473,20 @@ module normalizer
 
     always_comb begin
         if (seg_num == 'd1) begin
-            case (round_mode)
-                RM_NEAREST: begin
-                    case (c_dtype)
-                        FP16: begin
-                            round_up_seg_1 = guard_bit_seg_1 & (round_bit_seg_1 | sticky_bit_seg_1) | mant_extended_seg_1[74-MANT_FP16-1];
-                        end
-                        BF16: begin
-                            round_up_seg_1 = guard_bit_seg_1 & (round_bit_seg_1 | sticky_bit_seg_1) | mant_extended_seg_1[74-MANT_BF16-1];
-                        end
-                        FP32: begin
-                            round_up_seg_1 = guard_bit_seg_1 & (round_bit_seg_1 | sticky_bit_seg_1) | mant_extended_seg_1[74-MANT_FP32-1];
-                        end
-                        default: begin
-                            round_up_seg_1 = 'bx;
-                        end
-                    endcase
-                end
-                RM_TRUNC: round_up_seg_1 = 'b0;
-                RM_PLUSINF:
-                round_up_seg_1 = (guard_bit_seg_1 | round_bit_seg_1 | sticky_bit_seg_1) & (~result_sign[0]);
-                RM_MINUSINF:
-                round_up_seg_1 = (guard_bit_seg_1 | round_bit_seg_1 | sticky_bit_seg_1) & result_sign[0];
-                default: round_up_seg_1 = 1'b0;
-            endcase
-        end else begin
-            round_up_seg_1 = 'bx;
-        end
-    end
-
-    always_comb begin
-        if (seg_num == 'd2) begin
-            for (int i = 0; i < 2; i++) begin
-                case (round_mode)
-                    RM_NEAREST: begin
-                        case (c_dtype)
-                            FP16: begin
-                                round_up_seg_2[i] = guard_bit_seg_2[i] & (round_bit_seg_2[i] | sticky_bit_seg_2[i]) | mant_extended_seg_2[i][35-MANT_FP16-1];
-                            end
-                            BF16: begin
-                                round_up_seg_2[i] = guard_bit_seg_2[i] & (round_bit_seg_2[i] | sticky_bit_seg_2[i]) | mant_extended_seg_2[i][35-MANT_BF16-1];
-                            end
-                            default: round_up_seg_2[i] = 'bx;
-                        endcase
-                    end
-                    RM_TRUNC: round_up_seg_2[i] = 'b0;
-                    RM_PLUSINF:
-                    round_up_seg_2[i] = (guard_bit_seg_2[i] | round_bit_seg_2[i] | sticky_bit_seg_2[i]) & (~result_sign[i]);
-                    RM_MINUSINF:
-                    round_up_seg_2[i] = (guard_bit_seg_2[i] | round_bit_seg_2[i] | sticky_bit_seg_2[i]) & result_sign[i];
-                    default: round_up_seg_2[i] = 1'b0;
-                endcase
-            end
-        end else begin
-            for (int i = 0; i < 2; i++) begin
-                round_up_seg_2[i] = 'bx;
-            end
-        end
-    end
-
-    always_comb begin
-        if (seg_num == 'd3) begin
-            for (int i = 0; i < 4; i++) begin
-                case (round_mode)
-                    RM_NEAREST:
-                    round_up_seg_4[i] = guard_bit_seg_4[i] & (round_bit_seg_4[i] | sticky_bit_seg_4[i]) | mant_extended_seg_4[i][11-MANT_FP8-1];
-                    RM_TRUNC: round_up_seg_4[i] = 'b0;
-                    RM_PLUSINF:
-                    round_up_seg_4[i] = (guard_bit_seg_4[i] | round_bit_seg_4[i] | sticky_bit_seg_4[i]) & (~result_sign[i]);
-                    RM_MINUSINF:
-                    round_up_seg_4[i] = (guard_bit_seg_4[i] | round_bit_seg_4[i] | sticky_bit_seg_4[i]) & result_sign[i];
-                    default: round_up_seg_4[i] = 1'b0;
-                endcase
-            end
-        end else begin
-            for (int i = 0; i < 2; i++) begin
-                round_up_seg_4[i] = 'bx;
-            end
-        end
-    end
-
-    always_comb begin
-        if (seg_num == 'd1) begin
             mant_round_up_seg_1 = 'd0;
             exp_round_up_seg_1  = exp_seg_1 - lza_seg_1;
-            // if (~anticipate_right_seg_1 && normalize_case[0] == EXP_GT_LZA) begin
-            //     mant_round_up_seg_1 = mant_round_up_seg_1 >> 1;
-            //     exp_round_up_seg_1  = exp_round_up_seg_1 + 'd1;
-            // end
             case (c_dtype)
-                FP16: begin
-                    mant_round_up_seg_1[24-:MANT_FP16+2] = mant_extended_seg_1[74-:MANT_FP16+2];
-                    if (~anticipate_right_seg_1 && normalize_case[0] == EXP_GT_LZA) begin
-                        mant_round_up_seg_1 = mant_round_up_seg_1 >> 1;
-                        exp_round_up_seg_1  = exp_round_up_seg_1 + 'd1;
-                    end
-                    if (round_up_seg_1) begin
-                        mant_round_up_seg_1[24-:MANT_FP16+2] = mant_round_up_seg_1[24-:MANT_FP16+2] + 'd1;
-                    end
-                end
-                BF16: begin
-                    mant_round_up_seg_1[24-:MANT_BF16+2] = mant_extended_seg_1[74-:MANT_BF16+2];
-                    if (~anticipate_right_seg_1 && normalize_case[0] == EXP_GT_LZA) begin
-                        mant_round_up_seg_1 = mant_round_up_seg_1 >> 1;
-                        exp_round_up_seg_1  = exp_round_up_seg_1 + 'd1;
-                    end
-                    if (round_up_seg_1) begin
-                        mant_round_up_seg_1[24-:MANT_BF16+2] = mant_round_up_seg_1[24-:MANT_BF16+2] + 'd1;
-                    end
-                end
                 FP32: begin
                     mant_round_up_seg_1[24-:MANT_FP32+2] = mant_extended_seg_1[74-:MANT_FP32+2];
                     if (~anticipate_right_seg_1 && normalize_case[0] == EXP_GT_LZA) begin
                         mant_round_up_seg_1 = mant_round_up_seg_1 >> 1;
                         exp_round_up_seg_1  = exp_round_up_seg_1 + 'd1;
                     end
-                    if (round_up_seg_1) begin
-                        mant_round_up_seg_1[24-:MANT_FP32+2] = mant_round_up_seg_1[24-:MANT_FP32+2] + 'd1;
-                    end
                 end
                 default: begin
                     mant_round_up_seg_1 = 'dx;
                 end
             endcase
-            if (round_up_seg_1) begin
-                if (mant_round_up_seg_1[24]) begin
-                    exp_round_up_seg_1 = exp_round_up_seg_1 + 'd1;
-                end
-            end
         end else begin
             mant_round_up_seg_1 = 'dx;
             exp_round_up_seg_1  = 'dx;
@@ -746,9 +505,6 @@ module normalizer
                             mant_round_up_seg_2[i] = mant_round_up_seg_2[i] >> 1;
                             exp_round_up_seg_2[i]  = exp_round_up_seg_2[i] + 'd1;
                         end
-                        if (round_up_seg_2[i]) begin
-                            mant_round_up_seg_2[i][11-:MANT_FP16+2] = mant_round_up_seg_2[i][11-:MANT_FP16+2] + 'd1;
-                        end
                     end
                     BF16: begin
                         mant_round_up_seg_2[i][11-:MANT_BF16+2] = mant_extended_seg_2[i][35-:MANT_BF16+2];
@@ -756,19 +512,11 @@ module normalizer
                             mant_round_up_seg_2[i] = mant_round_up_seg_2[i] >> 1;
                             exp_round_up_seg_2[i]  = exp_round_up_seg_2[i] + 'd1;
                         end
-                        if (round_up_seg_2[i]) begin
-                            mant_round_up_seg_2[i][11-:MANT_BF16+2] = mant_round_up_seg_2[i][11-:MANT_BF16+2] + 'd1;
-                        end
                     end
                     default: begin
                         mant_round_up_seg_2[i] = 'dx;
                     end
                 endcase
-                if (round_up_seg_2[i]) begin
-                    if (mant_round_up_seg_2[i][11]) begin
-                        exp_round_up_seg_2[i] = exp_round_up_seg_2[i] + 'd1;
-                    end
-                end
             end
         end else begin
             for (int i = 0; i < 2; i++) begin
@@ -787,12 +535,6 @@ module normalizer
                     mant_round_up_seg_4[i] = mant_round_up_seg_4[i] >> 1;
                     exp_round_up_seg_4[i]  = exp_round_up_seg_4[i] + 'd1;
                 end
-                if (round_up_seg_4[i]) begin
-                    mant_round_up_seg_4[i][3-:MANT_FP8+2] = mant_round_up_seg_4[i][3-:MANT_FP8+2] + 'd1;
-                    if (mant_round_up_seg_4[3]) begin
-                        exp_round_up_seg_4[i] = exp_round_up_seg_4[i] + 'd1;
-                    end
-                end
             end
         end else begin
             for (int i = 0; i < 4; i++) begin
@@ -809,7 +551,7 @@ module normalizer
             inexact[i]   = 'b0;
         end
         if (mix || c_dtype == FP32) begin
-            inexact[0] = guard_bit_seg_1 | round_bit_seg_1 | sticky_bit_seg_1;
+            inexact[0] = 0;
             case (c_dtype)
                 INT32: begin
                     result = result_in[31:0];
@@ -838,7 +580,7 @@ module normalizer
                                 result = {16'd0, result_sign[0], 5'd1, 10'd0};
                             end else begin
                                 result = {16'd0, result_sign[0], 5'd0, mant_round_up_seg_1[22-:10]};
-                                if(mant_round_up_seg_1[22-:10] == 'd0 && (guard_bit_seg_1 || round_bit_seg_1 || sticky_bit_seg_1)) begin
+                                if(mant_round_up_seg_1[22-:10] == 'd0) begin
                                     underflow[0] = 'b1;
                                 end
                             end
@@ -881,7 +623,7 @@ module normalizer
                                 result = {16'd0, result_sign[0], 8'd1, 7'd0};
                             end else begin
                                 result = {16'd0, result_sign[0], 8'd0, mant_round_up_seg_1[22-:7]};
-                                if(mant_round_up_seg_1[22-:7] == 'd0 && (guard_bit_seg_1 || round_bit_seg_1 || sticky_bit_seg_1)) begin
+                                if(mant_round_up_seg_1[22-:7] == 'd0) begin
                                     underflow[0] = 'b1;
                                 end
                             end
@@ -924,7 +666,7 @@ module normalizer
                                 result = {result_sign[0], 8'd1, 23'd0};
                             end else begin
                                 result = {result_sign[0], 8'd0, mant_round_up_seg_1[22-:23]};
-                                if(mant_round_up_seg_1[22-:23] == 'd0 && (guard_bit_seg_1 || round_bit_seg_1 || sticky_bit_seg_1)) begin
+                                if(mant_round_up_seg_1[22-:23] == 'd0) begin
                                     underflow[0] = 'b1;
                                 end
                             end
@@ -972,7 +714,7 @@ module normalizer
                                     result[16*i+:16] = {
                                         result_sign[i], 5'd0, mant_round_up_seg_2[i][9-:10]
                                     };
-                                    if(mant_round_up_seg_2[i][9-:10] == 'd0 && (guard_bit_seg_2[i] || round_bit_seg_2[i] || sticky_bit_seg_2[i])) begin
+                                    if(mant_round_up_seg_2[i][9-:10] == 'd0) begin
                                         underflow[i] = 'b1;
                                     end
                                 end
@@ -1017,7 +759,7 @@ module normalizer
                                     result[16*i+:16] = {
                                         result_sign[i], 8'd0, mant_round_up_seg_2[i][9-:7]
                                     };
-                                    if(mant_round_up_seg_2[i][9-:7] == 'd0 && (guard_bit_seg_2[i] || round_bit_seg_2[i] || sticky_bit_seg_2[i])) begin
+                                    if(mant_round_up_seg_2[i][9-:7] == 'd0) begin
                                         underflow[i] = 'b1;
                                     end
                                 end
@@ -1062,7 +804,7 @@ module normalizer
                                     result[8*i+:8] = {
                                         result_sign[i], 5'd0, mant_round_up_seg_4[i][1-:2]
                                     };
-                                    if(mant_round_up_seg_4[i][1-:2] == 'd0 && (guard_bit_seg_4[i] || round_bit_seg_4[i] || sticky_bit_seg_4[i])) begin
+                                    if(mant_round_up_seg_4[i][1-:2] == 'd0) begin
                                         underflow[i] = 'b1;
                                     end
                                 end
