@@ -80,13 +80,13 @@ def is_sub(x, dtype="auto") -> bool:
     if dtype == "auto":
         dtype = x.dtype
     
-    if dtype == "tf32" | dtype == np.float32 | dtype == "fp32" :
+    if dtype == "tf32" or dtype == np.float32 or dtype == "fp32" :
         return (x.view(np.uint32) >> 23) & 0xFF == 0
-    if dtype == np.dtype("bfloat16") | dtype == "bf16":
+    if dtype == np.dtype("bfloat16") or dtype == "bf16":
         return (x.view(np.uint16) >> 7) & 0xFF == 0
-    if dtype == np.float16 | dtype == "fp16":
+    if dtype == np.float16 or dtype == "fp16":
         return (x.view(np.uint16) >> 10) & 0x1F == 0
-    if dtype == np.dtype("float8_e5m2fnuz") | dtype == "fp8":
+    if dtype == np.dtype("float8_e5m2fnuz") or dtype == "fp8":
         return (x.view(np.uint16) >> 2) & 0x1F == 0 
         
 def quantize_to_tf32(x: np.float32) -> np.float32:
@@ -140,22 +140,28 @@ def ulp_error(a, b, dtype="auto") -> int:
         total_bits = 19
 
     # -------- fp32 --------
-    elif dtype == np.float32 | dtype == "fp32":
+    elif dtype == np.float32 or dtype == "fp32":
         a_bits = int(a.view(np.uint32))
         b_bits = int(b.view(np.uint32))
         total_bits = 32
 
     # -------- fp16 --------
-    elif dtype == np.float16 | dtype == "fp16":
+    elif dtype == np.float16 or dtype == "fp16":
         a_bits = int(a.view(np.uint16))
         b_bits = int(b.view(np.uint16))
         total_bits = 16
 
     # -------- bf16 --------
-    elif dtype == np.dtype("bfloat16") | dtype == "bf16":
+    elif dtype == np.dtype("bfloat16") or dtype == "bf16":
         a_bits = int(a.view(np.uint16))
         b_bits = int(b.view(np.uint16))
         total_bits = 16
+    
+    # -------- int32 --------
+    elif dtype == np.uint32 or dtype == np.int32 or dtype == "int32":
+        a_bits = int(a.view(np.uint32))
+        b_bits = int(b.view(np.uint32))
+        total_bits = 32
 
     else:
         raise TypeError(f"Unsupported dtype: {dtype}")
@@ -205,13 +211,13 @@ def logic_to_fp(x: LogicArray, dtype="auto"):
     """
     if dtype == "auto":
         dtype = x.dtype
-    if dtype == "tf32" | dtype == np.float32 | dtype == "fp32" :
+    if dtype == "tf32" or dtype == np.float32 or dtype == "fp32" :
         return np.uint32(x.to_unsigned() & 0xffff_ffff).view(np.float32)
-    elif dtype == np.dtype("bfloat16") | dtype == "bf16":
+    elif dtype == np.dtype("bfloat16") or dtype == "bf16":
         return np.uint16(x.to_unsigned() & 0xffff).view(bfloat16)
-    elif dtype == np.float16 | dtype == "fp16":
+    elif dtype == np.float16 or dtype == "fp16":
         return np.uint16(x.to_unsigned() & 0xffff).view(np.float16)
-    elif dtype == np.dtype("float8_e5m2fnuz") | dtype == "fp8":
+    elif dtype == np.dtype("float8_e5m2fnuz") or dtype == "fp8":
         return np.uint8(x.to_unsigned() & 0xff).view(float8_e5m2fnuz)
     else:
         raise TypeError(f"Unsupported dtype: {dtype}")
@@ -248,15 +254,15 @@ def random_fp(
     if r < special_values_prob:
         # Generate special values: inf, -inf, NaN
         if dtype == "tf32":
-            return(random.choice(list(TF32_special_value)))
-        elif dtype == "fp32" | dtype == np.float32:
-            return(random.choice(list(FP32_special_value)))
-        elif dtype == "fp16" | dtype == np.float16:
-            return(random.choice(list(FP16_special_value)))
-        elif dtype == "bf16" | dtype == np.dtype("bfloat16"):
-            return(random.choice(list(BF16_special_value)))
-        elif dtype == "fp8" | dtype == np.dtype("float8_e5m2fnuz"):
-            return(random.choice(list(FP8_special_value)))
+            return(random.choice(list(TF32_special_value)).value)
+        elif dtype == "fp32" or dtype == np.float32:
+            return(random.choice(list(FP32_special_value)).value)
+        elif dtype == "fp16" or dtype == np.float16:
+            return(random.choice(list(FP16_special_value)).value)
+        elif dtype == "bf16" or dtype == np.dtype("bfloat16"):
+            return(random.choice(list(BF16_special_value)).value)
+        elif dtype == "fp8" or dtype == np.dtype("float8_e5m2fnuz"):
+            return(random.choice(list(FP8_special_value)).value)
         else:
             raise TypeError(f"Unsupported dtype: {dtype}")
     else:
@@ -265,19 +271,19 @@ def random_fp(
             exp = random.randint(0, 0xfe)
             mant = random.randint(0, 0x3ff)
             return np.uint32((sign << 31) | (exp << 23) | (mant << 13)).view(np.float32)
-        elif dtype == "fp32" | dtype == np.float32:
+        elif dtype == "fp32" or dtype == np.float32:
             exp = random.randint(0, 0xfe)
             mant = random.randint(0, 0x7fff_ff)
             return np.uint32((sign << 31) | (exp << 23) | mant).view(np.float32)
-        elif dtype == "fp16" | dtype == np.float15:
+        elif dtype == "fp16" or dtype == np.float16:
             exp = random.randint(0, 0x1e)
             mant = random.randint(0, 0x3ff)
             return np.uint16((sign << 15) | (exp << 10) | mant).view(np.float16)
-        elif dtype == "bf16" | dtype == np.dtype("bfloat16"):
+        elif dtype == "bf16" or dtype == np.dtype("bfloat16"):
             exp = random.randint(0, 0xfe)
             mant = random.randint(0, 0x7f)
             return np.uint16((sign << 15) | (exp << 7) | mant).view(bfloat16)
-        elif dtype == "fp8" | dtype == np.dtype("float8_e5m2fnuz"):
+        elif dtype == "fp8" or dtype == np.dtype("float8_e5m2fnuz"):
             exp = random.randint(0, 0x1e)
             mant = random.randint(0, 0x3)
             return np.uint8((sign << 7) | (exp << 2) | mant).view(float8_e5m2fnuz)

@@ -106,7 +106,7 @@ def save_test_data(test_data_list, filename):
 
 @cocotb.test()
 async def test_fma_random(dut):
-    clock = Clock(dut.clk, 10, units="ns")
+    clock = Clock(dut.clk, 10, unit="ns")
     cocotb.start_soon(clock.start())
 
     dut.rst_n.value = 0
@@ -120,16 +120,22 @@ async def test_fma_random(dut):
     scoreboard = Scoreboard()
 
     test_data_list = []
-    modes = [fma_test_mode.standard_bf16, fma_test_mode.standard_fp16,
-             fma_test_mode.mixed_fp8_bf16, fma_test_mode.mixed_int8_int32]
+    modes = [fma_test_mode.standard_bf16,
+             fma_test_mode.standard_fp16,
+             fma_test_mode.mixed_int8_int32,
+             fma_test_mode.mixed_int4_int32,
+             fma_test_mode.mixed_fp16_fp32, 
+             fma_test_mode.mixed_bf16_fp32]
 
     for mode in modes:
-        for i in range(10):
+        for _ in range(10000):
             td = fma_test_data()
-            td.gen_random_fma_test_data(mode, seed=i)
+            td.gen_random_fma_test_data(mode)
+            # cocotb.log.info(f"td is {td}")
             await driver.drive(td)
             td.result_dut_logic = await monitor.collect()
             td.parse_result(mode)
+            # import pdb; pdb.set_trace()
             td.cal_reference_result(mode)
             scoreboard.check(td)
             test_data_list.append(td)

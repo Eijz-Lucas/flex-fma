@@ -14,6 +14,7 @@ VERILOG_SOURCES += $(shell ./utils/expand_list.sh ./simfile/$(SIM_TOP).f)
 
 # default args
 EXTRA_ARGS += --trace --trace-fst --trace-structs
+EXTRA_ARGS += -Wall -Wno-WIDTHEXPAND -Wno-WIDTHTRUNC -Wno-WIDTHXZEXPAND -Wno-EOFNEWLINE -Wno-GENUNNAMED -Wno-IMPORTSTAR -Wno-UNUSEDPARAM
 
 # COCOTB_TOPLEVEL is the name of the toplevel module in your Verilog or VHDL file
 COCOTB_TOPLEVEL = $(SIM_TOP)
