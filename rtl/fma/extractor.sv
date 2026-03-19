@@ -42,7 +42,7 @@ module extractor (
             MIXED_FP8_BF16, STANDARD_BF16: begin
                 c_dtype = BF16;
             end
-            MIXED_FP8_FP32, MIXED_FP16_FP32, MIXED_BF16_FP32, STANDARD_FP32: begin
+            MIXED_FP16_FP32, MIXED_BF16_FP32, STANDARD_FP32: begin
                 c_dtype = FP32;
             end
             default: begin
@@ -56,7 +56,7 @@ module extractor (
             MIXED_INT8: begin
                 ab_dtype = INT8;
             end
-            MIXED_FP8_FP16, MIXED_FP8_BF16, MIXED_FP8_FP32: begin
+            MIXED_FP8_FP16, MIXED_FP8_BF16: begin
                 ab_dtype = FP8;
             end
             MIXED_FP16_FP32, STANDARD_FP16: begin
