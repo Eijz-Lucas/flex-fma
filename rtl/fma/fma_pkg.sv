@@ -9,15 +9,11 @@ package fma_pkg;
     parameter MIXED_FP8_FP16 = 4'd2;
     parameter MIXED_FP8_BF16 = 4'd3;
     parameter MIXED_FP8_FP32 = 4'd4;
-    parameter MIXED_FP8_TF32 = 4'd5;
-    parameter MIXED_FP16_FP32 = 4'd6;
-    parameter MIXED_FP16_TF32 = 4'd7;
-    parameter MIXED_BF16_FP32 = 4'd8;
-    parameter MIXED_BF16_TF32 = 4'd9;
-    parameter STANDARD_FP16 = 4'd10;
-    parameter STANDARD_BF16 = 4'd11;
-    parameter STANDARD_FP32 = 4'd12;
-    parameter STANDARD_TF32 = 4'd13;
+    parameter MIXED_FP16_FP32 = 4'd5;
+    parameter MIXED_BF16_FP32 = 4'd6;
+    parameter STANDARD_FP16 = 4'd7;
+    parameter STANDARD_BF16 = 4'd8;
+    parameter STANDARD_FP32 = 4'd9;
 
     // Dtypes
     parameter INT4 = 3'd0;
@@ -26,8 +22,7 @@ package fma_pkg;
     parameter FP16 = 3'd3;
     parameter BF16 = 3'd4;
     parameter FP32 = 3'd5;
-    parameter TF32 = 3'd6;
-    parameter INT32 = 3'd7;
+    parameter INT32 = 3'd6;
 
     // FP8 (e5m2fnuz)
     parameter EXP_FP8 = 5;
@@ -48,11 +43,6 @@ package fma_pkg;
     parameter EXP_FP32 = 8;
     parameter MANT_FP32 = 23;
     parameter BIAS_FP32 = 127;
-
-    // TF32
-    parameter EXP_TF32 = 8;
-    parameter MANT_TF32 = 10;
-    parameter BIAS_TF32 = 127;
 
     //round mode
     parameter RM_TRUNC = 0;

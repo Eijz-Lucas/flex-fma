@@ -1,5 +1,4 @@
 import fma_pkg::*;
-`include "fma_pkg"
 module extractor (
     input logic [31:0] a,
     input logic [31:0] b,
@@ -46,9 +45,6 @@ module extractor (
             MIXED_FP8_FP32, MIXED_FP16_FP32, MIXED_BF16_FP32, STANDARD_FP32: begin
                 c_dtype = FP32;
             end
-            MIXED_FP8_TF32, MIXED_BF16_TF32, MIXED_FP16_TF32: begin
-                c_dtype = TF32;
-            end
             default: begin
                 c_dtype = 'd0;
             end
@@ -60,20 +56,17 @@ module extractor (
             MIXED_INT8: begin
                 ab_dtype = INT8;
             end
-            MIXED_FP8_FP16, MIXED_FP8_BF16, MIXED_FP8_FP32, MIXED_FP8_TF32: begin
+            MIXED_FP8_FP16, MIXED_FP8_BF16, MIXED_FP8_FP32: begin
                 ab_dtype = FP8;
             end
-            MIXED_FP16_FP32, MIXED_FP16_TF32, STANDARD_FP16: begin
+            MIXED_FP16_FP32, STANDARD_FP16: begin
                 ab_dtype = FP16;
             end
-            MIXED_BF16_FP32, MIXED_BF16_TF32, STANDARD_BF16: begin
+            MIXED_BF16_FP32, STANDARD_BF16: begin
                 ab_dtype = BF16;
             end
             STANDARD_FP32: begin
                 ab_dtype = FP32;
-            end
-            STANDARD_TF32: begin
-                ab_dtype = TF32;
             end
             default: begin
                 ab_dtype = 'd0;
@@ -124,6 +117,7 @@ module extractor (
             end
             default: begin
                 c_nan = 4'b0000;
+                c_subnormal = 4'b0000;
                 c_inf = 4'b0000;
             end
         endcase
@@ -268,8 +262,8 @@ module extractor (
             default: begin
                 a_mant = a;
                 b_mant = b;
-                a_exp  = 4'b0000;
-                b_exp  = 4'b0000;
+                a_exp  = 'd0;
+                b_exp  = 'd0;
                 a_sign = 4'b0000;
                 b_sign = 4'b0000;
             end
