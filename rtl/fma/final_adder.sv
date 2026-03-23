@@ -1,126 +1,48 @@
-module final_adder import fpu_pkg::*; (
-    input                   mix,
-    input  logic [2:0]      c_dtype,
-    input  logic [74:0]     addend_sum [0:1],       // 3m+6, signed
+import fma_pkg::*;
+module final_adder (
+    input logic [            3:0] mode,
+    input logic [            3:0] a_sign,
+    input logic [            3:0] b_sign,
+    input logic [            3:0] c_sign,
+    input logic [3*MANT_FP32+6:0] addend_sum[0:1],
 
-    output logic [73:0]     result,                 // 3m+5, unsigned
-    output logic [3:0]      result_sign,             // the sign of the result
-    output logic            int_overflow_p,
-    output logic            int_overflow_n
+    output logic [3*MANT_FP32+5:0] result,
+    output logic [            1:0] result_sign
 );
 
-    logic [74:0] result_uinv;
-    logic [74:0] result_inv;
+    logic [3*MANT_FP32+6:0] result_mant;
 
-    logic [3:0] debug_overflow;
+    assign result_mant = addend_sum[0] + addend_sum[1];
 
-    // always @(*) begin   // for simulation only
-    //     assert((|debug_overflow) == 1'b0);
-    // end
-
-    // verilator lint_off LATCH
     always_comb begin
-        debug_overflow = 4'b0;
-        result_sign = 4'b0;
-        result = 74'b0;
-        result_uinv = 'dx;
-        result_inv = 'dx;
-        if (mix) begin  // mixed precision
-            result_uinv = addend_sum[0] + addend_sum[1];
-            result_inv = ~result_uinv + 1;
-            
-            debug_overflow[0] = (addend_sum[0][74] == addend_sum[1][74]) && (result_uinv[74] != addend_sum[0][74]);
-            
-            result_sign[0] = result_uinv[74];
-            result = result_sign[0]? result_inv[73:0] : result_uinv[73:0];
-        
-        end else begin  // mutiple precision
-            
-            // verilator lint_off CASEINCOMPLETE
-            unique case (c_dtype)
-            
-                FP8: begin
-                    for (int i = 0;  i < 4; i++) begin
-                        result_uinv[ 19*i +: 3*MANT_FP8+6 ] = 
-                            addend_sum[0][ 19*i +: 3*MANT_FP8+6 ] + addend_sum[1][ 19*i +: 3*MANT_FP8+6 ];
-                        result_inv[19*i +: 3*MANT_FP8+6 ] = ~result_uinv[ 19*i +: 3*MANT_FP8+6 ] + 1;
-
-                        debug_overflow[i] = 
-                            (addend_sum[0][ (3*MANT_FP8+6)*(i+1)-1 ] == addend_sum[1][ (3*MANT_FP8+6)*(i+1)-1 ]) && 
-                            (result_uinv[ (3*MANT_FP8+6)*(i+1)-1 ] != addend_sum[0][ (3*MANT_FP8+6)*(i+1)-1 ]);
-
-                        result_sign[i] = result_uinv[ 19*i+3*MANT_FP8+6 -1 ];
-                        result[ 19*i +: 3*MANT_FP8+5 ] =
-                            result_sign[i]? result_inv[ 19*i +: 3*MANT_FP8+5 ] : result_uinv[ 19*i +: 3*MANT_FP8+5 ];
-                    end
-                end
-
-                FP16: begin
-                    for (int i = 0;  i < 2; i++) begin
-                        result_uinv[ 38*i +: 3*MANT_FP16+6 ] = 
-                            addend_sum[0][ 38*i +: 3*MANT_FP16+6 ] + addend_sum[1][ 38*i +: 3*MANT_FP16+6 ];
-                        result_inv[ 38*i +: 3*MANT_FP16+6 ] = ~result_uinv[ 38*i +: 3*MANT_FP16+6 ] + 1;
-
-                        debug_overflow[i] = 
-                            (addend_sum[0][ (3*MANT_FP16+6)*(i+1)-1 ] == addend_sum[1][ (3*MANT_FP16+6)*(i+1)-1 ]) && 
-                            (result_uinv[ (3*MANT_FP16+6)*(i+1)-1 ] != addend_sum[0][ (3*MANT_FP16+6)*(i+1)-1 ]);
-
-                        result_sign[i] = result_uinv[ 38*i+ 3*MANT_FP16+6 -1 ];
-                        result[ 38*i +: 3*MANT_FP16+5 ] =
-                            result_sign[i]? result_inv[ 38*i +: 3*MANT_FP16+5 ] : result_uinv[ 38*i +: 3*MANT_FP16+5 ];
-                    end
-                end
-
-                BF16: begin
-                    for (int i = 0;  i < 2; i++) begin
-                        result_uinv[ 38*i +: 3*MANT_BF16+6 ] = 
-                            addend_sum[0][ 38*i +: 3*MANT_BF16+6 ] + addend_sum[1][ 38*i +: 3*MANT_BF16+6 ];
-                        result_inv[ 38*i +: 3*MANT_BF16+6 ] = ~result_uinv[ 38*i +: 3*MANT_BF16+6 ] + 1;
-
-                        debug_overflow[i] = 
-                            (addend_sum[0][ (3*MANT_BF16+6)*(i+1)-1 ] == addend_sum[1][ (3*MANT_BF16+6)*(i+1)-1 ]) && 
-                            (result_uinv[ (3*MANT_BF16+6)*(i+1)-1 ] != addend_sum[0][ (3*MANT_BF16+6)*(i+1)-1 ]);
-
-                        result_sign[i] = result_uinv[ 38*i+ 3*MANT_BF16+6 -1 ];
-                        result[ 38*i +: 3*MANT_BF16+5 ] =
-                            result_sign[i]? result_inv[ 38*i +: 3*MANT_BF16+5 ] : result_uinv[ 38*i +: 3*MANT_BF16+5 ];
-                    end
-                end
-
-                FP32: begin
-                    result_uinv[ 3*MANT_FP32+5 : 0 ] = 
-                        addend_sum[0][ 3*MANT_FP32+5 : 0 ] + addend_sum[1][ 3*MANT_FP32+5 : 0 ];
-                    result_inv[ 3*MANT_FP32+5 : 0 ] = ~result_uinv[ 3*MANT_FP32+5 : 0 ] + 1;
-
-                    debug_overflow[0] = 
-                        (addend_sum[0][ 3*MANT_FP32+5 ] == addend_sum[1][ 3*MANT_FP32+5 ]) && 
-                        (result_uinv[ 3*MANT_FP32+5 ] != addend_sum[0][ 3*MANT_FP32+5 ]);
-
-                    result_sign[0] = result_uinv[ 3*MANT_FP32+5 ];
-                    result[ 3*MANT_FP32+4 : 0 ] =
-                        result_sign[0]? result_inv[ 3*MANT_FP32+4 : 0 ] : result_uinv[ 3*MANT_FP32+4 : 0 ];
-                end
-
-                INT32: begin
-                    debug_overflow = 4'dx;
-                    result_sign = 4'dx;
-                    result = addend_sum[0][31:0] + addend_sum[1][31:0];
-                end
-
-                default: begin
-                    debug_overflow = 4'dx;
-                    result_sign = 4'dx;
-                    result = 74'dx;
-                end
-
-            endcase
-            // verilator lint_on CASEINCOMPLETE
-            
-        end
+        unique case (mode)
+            STANDARD_FP16: begin
+                result[0 +: 3*MANT_FP16+5] = result_mant[3*MANT_FP16+5] ? ~result_mant[0 +: 3*MANT_FP16+6] + 'd1 : result_mant[0 +: 3*MANT_FP16+5];
+                result[3*MANT_FP16+5 +: 3*MANT_FP16+5] = result_mant[2*(3*MANT_FP16+6)] ? ~result_mant[3*MANT_FP16+7 +: 3*MANT_FP16+6] + 'd1 : result_mant[3*MANT_FP16+7 +: 3*MANT_FP16+5];
+                result_sign[0] = (a_sign[0] ^ b_sign[0] ^ c_sign[0]) ? (result_mant[3*MANT_FP16+5] ? a_sign[0] : ~a_sign[0]) : a_sign[0];
+                result_sign[1] = (a_sign[1] ^ b_sign[1] ^ c_sign[1]) ? (result_mant[2*(3*MANT_FP16+6)] ? a_sign[1] : ~a_sign[1]) : a_sign[1];
+            end
+            STANDARD_BF16: begin
+                result[0 +: 3*MANT_BF16+5] = result_mant[3*MANT_BF16+5] ? ~result_mant[0 +: 3*MANT_BF16+6] + 'd1 : result_mant[0 +: 3*MANT_BF16+5];
+                result[3*MANT_BF16+5 +: 3*MANT_BF16+5] = result_mant[2*(3*MANT_BF16+6)] ? ~result_mant[3*MANT_BF16+7 +: 3*MANT_BF16+6] + 'd1 : result_mant[3*MANT_BF16+7 +: 3*MANT_BF16+5];
+                result_sign[0] = (a_sign[0] ^ b_sign[0] ^ c_sign[0]) ? (result_mant[3*MANT_BF16+5] ? a_sign[0] : ~a_sign[0]) : a_sign[0];
+                result_sign[1] = (a_sign[1] ^ b_sign[1] ^ c_sign[1]) ? (result_mant[2*(3*MANT_BF16+6)] ? a_sign[1] : ~a_sign[1]) : a_sign[1];
+            end
+            STANDARD_FP32: begin
+                result[0+:3*MANT_FP32+5] = result_mant[3*MANT_FP32+6] ? ~result_mant[0+:3*MANT_BF16+6] + 'd1 : result_mant[0+:3*MANT_FP32+5];
+                result_sign[0] = (a_sign[0] ^ b_sign[0] ^ c_sign[0]) ? (result_mant[3*MANT_FP32+5] ? a_sign[0] : ~a_sign[0]) : a_sign[0];
+            end
+            MIXED_FP8_FP16, MIXED_FP8_BF16, MIXED_FP16_FP32, MIXED_BF16_FP32: begin
+                result = result_mant[3*MANT_FP32+6] ? ~result_mant + 'd1 : result_mant;
+                result_sign[0] = result_mant[3*MANT_FP32+6];
+            end
+            MIXED_INT4, MIXED_INT8: begin
+                result = result_mant;
+            end
+            default: begin
+                result = 'dx;
+            end
+        endcase
     end
-    // verilator lint_on LATCH
-
-    assign int_overflow_n = (c_dtype == INT32) && (addend_sum[0][31]) && (addend_sum[1][31]) && (~result[31]);
-    assign int_overflow_p = (c_dtype == INT32) && (~addend_sum[0][31]) && (~addend_sum[1][31]) && (result[31]);
 
 endmodule
