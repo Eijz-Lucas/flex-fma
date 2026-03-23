@@ -1,5 +1,5 @@
 import fma_pkg::*;
-module product_aligner (  // align_finalizer
+module product_aligner (
 
     input logic [ 3:0] mode,
     input logic [43:0] mant_prod,
@@ -7,7 +7,7 @@ module product_aligner (  // align_finalizer
     input logic [ 3:0] rshift_stop_prod,
 
     output logic [99:0] postalign_prod,
-    output logic        sticky_prod
+    output logic [ 3:0] sticky_prod
 );
     /*
      M: width of addend's mantissa,  m: width of multipliers'/mulitplicands' mantissa, @ means carry in    
@@ -138,5 +138,24 @@ module product_aligner (  // align_finalizer
         endcase
     end
 
-    assign sticky_prod = |shift_out;
+    always_comb begin
+        unique case (mode)
+            MIXED_FP8_FP16, MIXED_FP8_BF16: begin
+                for (int i = 0; i < 4; i++) begin
+                    sticky_prod[i] = |shift_out[i*FP8_PROD+:FP8_PROD];
+                end
+            end
+            MIXED_FP16_FP32: begin
+                for (int i = 0; i < 2; i++) begin
+                    sticky_prod[i] = |shift_out[i*FP16_PROD+:FP16_PROD];
+                end
+            end
+            MIXED_BF16_FP32: begin
+                for (int i = 0; i < 2; i++) begin
+                    sticky_prod[i] = |shift_out[i*BF16_PROD+:BF16_PROD];
+                end
+            end
+        endcase
+    end
+
 endmodule

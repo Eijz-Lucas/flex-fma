@@ -1,264 +1,248 @@
-import fpu_pkg::*;
+import fma_pkg::*;
 module adder_tree (
     input logic       mix,
     input logic [2:0] c_dtype,
     input logic [2:0] ab_dtype,
+    input logic [3:0] mode,
     input logic [3:0] a_sign,
     input logic [3:0] b_sign,
 
-    input logic [19:0] shift_amount_prod,
-    input logic [ 1:0] rshift_stop_prod,
+    // aligner
+    input  logic [19:0] shift_amount_prod,
+    input  logic [ 3:0] rshift_stop_prod,
+    output logic [ 3:0] sticky_prod,
 
-    input logic [17:0] pp_0_s0[0:3],
-    input logic [24:0] pp_1_s0[0:3],
-    input logic [36:0] pp_fp32_low[0:1],  // low 36bit partial product for fp32 multiplication， 1 bit for sign bit 
+    // mul
+    input logic [17:0] mul_99_result_i   [1:0],
+    input logic [ 9:0] mul_55_result_i   [1:0],
+    input logic [13:0] mul_95_result_i   [3:0],
+    input logic [35:0] mul_24_12_result_i,
 
-    output logic [48:0] pp_final      [0:1]
+    output logic [2*MANT_FP32+4:0] pp[0:1]
 );
 
-    logic [43:0] pp_aligner_input;  //input to product aligne
-    logic [87:0] pp_aligner_output;  //output of product aligner
-    logic [24:0] pp_comp_s1_input[0:7];  //compressor s0 input
-    logic [24:0] pp_comp_s1_output[0:3];  //compressor s0 output
-    logic [45:0] pp_comp_s2_input[0:3];  //compressor s2 input 44+1+1; a 1 is for carry; a 1 is for sign bit
-    logic [45:0] pp_comp_s2_output[0:1];  //compressor s2 output
-    logic [48:0] pp_comp_s3_input[0:3];  //compressor s3 input
-    logic [48:0] pp_comp_s3_output[0:1];  //compressor s3 output
-    logic [47:0] pp_inv[0:1];  //inv output
-    /* used only for multiple mode
-    fp8:
-    -----------------------------------------------
-    carry | ***7*** | ***7*** | ***7*** | ***7*** |
-    sum   | ***7*** | ***7*** | ***7*** | ***7*** |
-    -----------------------------------------------
-    fp16:
-    -------------------------------------
-    carry | ***(2m+3)*** | ***(2m+3)*** | 
-    sum   | ***(2m+3)*** | ***(2m+3)*** | 
-    */
-    logic [3:0] ab_sign;
-    logic [2:0] sign_num;
+    localparam FP8_PROD = 2 * MANT_FP8 + 2;  // 6
+    localparam FP16_PROD = 2 * MANT_FP16 + 2;  // 22
+    localparam BF16_PROD = 2 * MANT_BF16 + 2;  // 16
+    localparam SFT_WIDTH_PROD_FP8 = 5;
+    localparam SFT_WIDTH_PROD_FP16 = 6;
+    localparam SFT_WIDTH_PROD_BF16 = 6;
+    localparam FP16_POSTALIGN = 2 * MANT_FP16 + 4;
+    localparam BF16_POSTALIGN = 2 * MANT_BF16 + 4;
+    localparam FP32_POSTALIGN = 2 * MANT_FP32 + 4;
 
-    assign ab_sign = a_sign ^ b_sign;
+    logic [              24:0] csa_42_i_s0    [1:0] [3:0];
+    logic [              24:0] csa_42_o_s0    [1:0] [1:0];
+    logic [              43:0] mant_prod;
+    logic [              99:0] postalign_prod;
+    logic [FP16_POSTALIGN+1:0] csa_42_i_s1    [3:0]; // FP16_POSTALIGN + 2, 2bit for carry in
+    logic [FP16_POSTALIGN+1:0] csa_42_o_s1    [1:0];
+    logic [  FP32_POSTALIGN:0] csa_32_i_s2    [2:0];
+    logic [  FP32_POSTALIGN:0] csa_32_o_s2    [1:0]; // FP32_POSTALIGN + 1, 1bit for carry in
 
+    // 4-2 compressor s0
     always_comb begin
-        case (ab_sign)
-            4'b0000: sign_num = 3'd0;
-            4'b0001, 4'b0010, 4'b0100, 4'b1000: sign_num = 3'd1;
-            4'b0011, 4'b0110, 4'b1100, 4'b0101, 4'b1010, 4'b1001: sign_num = 3'd2;
-            4'b0111, 4'b1011, 4'b1101, 4'b1110: sign_num = 3'd3;
-            4'b1111: sign_num = 3'd4;
-            default: sign_num = 3'd0;
-        endcase
-    end
-
-    //pp_comp_s1_input
-    always_comb begin
-        for (int i = 0; i < 2; i++) begin
-            pp_comp_s1_input[4*i]   = pp_1_s0[2*i];
-            pp_comp_s1_input[4*i+1] = pp_1_s0[2*i+1];
-            pp_comp_s1_input[4*i+2] = {7'd0, pp_0_s0[2*i]};
-            pp_comp_s1_input[4*i+3] = {{7{pp_0_s0[2*i+1][17] | pp_0_s0[2*i][17]}}, pp_0_s0[2*i+1]};
-        end
-    end
-
-    //aligner input
-    always_comb begin
-        case (ab_dtype)
-            FP16: begin
-                pp_aligner_input = {
-                    pp_comp_s2_output[1][21:0], pp_comp_s2_output[0][21:0]
-                };
-            end
-            BF16: begin
-                pp_aligner_input = {
-                    12'd0, pp_comp_s2_output[1][15:0], pp_comp_s2_output[0][15:0]
-                };
-            end
-            default: begin
-                    pp_aligner_input = 44'dx;
-            end
-        endcase
-    end
-
-    //pp_comp_s2_input
-    always_comb begin
-        case (ab_dtype)
-            INT4, INT8: begin
-                for (int i = 0; i < 2; i++) begin
-                    pp_comp_s2_input[2*i] = {{21'd0}, pp_comp_s1_output[2*i]};
-                    pp_comp_s2_input[2*i+1] = {
-                        {21{pp_comp_s1_output[2*i+1][23] | pp_comp_s1_output[2*i][24]}},
-                        pp_comp_s1_output[2*i+1][23:0],
-                        1'd0
-                    };
-                end
-            end
-            FP16, BF16: begin
-                for (int i = 0; i < 2; i++) begin
-                    pp_comp_s2_input[2*i] = {{21'd0}, pp_comp_s1_output[2*i]};
-                    pp_comp_s2_input[2*i+1] = {
-                        {21{pp_comp_s1_output[2*i+1][23] | pp_comp_s1_output[2*i][24]}},
-                        pp_comp_s1_output[2*i+1][23:0],
-                        1'd0
-                    };
-                end
-            end
-            FP32: begin
-                pp_comp_s2_input[0] = {
-                    {21{pp_comp_s1_output[0][24] | pp_comp_s1_output[1][23]}}, pp_comp_s1_output[0]
-                };
-                pp_comp_s2_input[1] = {21'd0, pp_comp_s1_output[1][23:0], 1'd0};
-                pp_comp_s2_input[2] = {
-                    {9{pp_comp_s1_output[2][24] | pp_comp_s1_output[3][23]}},
-                    pp_comp_s1_output[2],
-                    12'd0
-                };
-                pp_comp_s2_input[3] = {9'd0, pp_comp_s1_output[3][23:0], 13'd0};
-            end
-            default: begin
-                for (int i = 0; i < 4; i++) begin
-                    pp_comp_s2_input[i] = 46'd0;
-                end
-            end
-        endcase
-    end
-
-    always_comb begin
+        csa_42_i_s0 = '{default: 'd0};
         unique case (1'b1)
-            (ab_dtype == FP32): begin
-                pp_comp_s3_input[0] = {pp_comp_s2_output[0][36:0], 12'd0};
-                pp_comp_s3_input[1] = {pp_comp_s2_output[1][36:0], 12'd0};
-                pp_comp_s3_input[2] = {12'd0, pp_fp32_low[0]};
-                pp_comp_s3_input[3] = {
-                    {12{pp_fp32_low[1][36] | pp_fp32_low[0][36]}}, pp_fp32_low[1]
-                };
-            end
-            (c_dtype == INT32): begin
-                pp_comp_s3_input[0] = {3'd0, pp_comp_s2_output[0]};
-                pp_comp_s3_input[1] = {3'd0, pp_comp_s2_output[1]};
-                pp_comp_s3_input[2] = {49'd0};
-                pp_comp_s3_input[3] = {49'd0};
-            end
-            (ab_dtype == FP16): begin
+            (ab_dtype == INT4): begin
                 for (int i = 0; i < 2; i++) begin
-                    pp_comp_s3_input[i] = {5'd0, pp_aligner_output[44*i+:44]};
-                    if (ab_sign[i]) begin
-                        pp_comp_s3_input[i] = ~pp_comp_s3_input[i];
-                    end
+                    csa_42_i_s0[i][0] = $signed(mul_99_result_i[i]);
+                    csa_42_i_s0[i][1] = $signed(mul_55_result_i[i]);
+                    csa_42_i_s0[i][2] = $signed(mul_95_result_i[2*i]);
+                    csa_42_i_s0[i][3] = $signed(mul_95_result_i[2*i+1]);
                 end
-                pp_comp_s3_input[2] = {46'd0, sign_num};
-                pp_comp_s3_input[3] = {49'd0};
             end
-            (ab_dtype == BF16): begin
+            (ab_dtype == INT8): begin
                 for (int i = 0; i < 2; i++) begin
-                    pp_comp_s3_input[i] = {5'd0, pp_aligner_output[32*i+:32]};
-                    if (ab_sign[i]) begin
-                        pp_comp_s3_input[i] = ~pp_comp_s3_input[i];
-                    end
+                    csa_42_i_s0[i][0] = $signed(mul_99_result_i[i]);
+                    csa_42_i_s0[i][2] = $signed(mul_95_result_i[2*i]);
+                    csa_42_i_s0[i][3] = $signed(mul_95_result_i[2*i+1] << 4);
                 end
-                pp_comp_s3_input[2] = {46'd0, sign_num};
-                pp_comp_s3_input[3] = {49'd0};
+            end
+            ((ab_dtype == FP16) || (ab_dtype == FP32)): begin
+                for (int i = 0; i < 2; i++) begin
+                    csa_42_i_s0[i][0] = $signed(mul_99_result_i[i] << 8);
+                    csa_42_i_s0[i][1] = $signed(mul_55_result_i[i]);
+                    csa_42_i_s0[i][2] = $signed(mul_95_result_i[2*i] << 4);
+                    csa_42_i_s0[i][3] = $signed(mul_95_result_i[2*i+1] << 4);
+                end
             end
             default: begin
-                for (int i = 0; i < 4; i++) begin
-                    pp_comp_s3_input[i] = 49'dx;
-                end
+                csa_42_i_s0 = '{default: 'd0};
             end
         endcase
     end
-    //inv
+
+    // product aligner
     always_comb begin
-        if (~mix) begin
-            for (int i = 0; i < 2; i++) begin
-                pp_inv[i] = 48'd0;
+        mant_prod = 'd0;
+        unique case (1'b1)
+            (mix && (ab_dtype == FP8)): begin
+                for (int i = 0; i < 2; i++) begin
+                    mant_prod[2*i*FP8_PROD+:FP8_PROD] = mul_55_result_i[i][0+:FP8_PROD];
+                    mant_prod[(2*i+1)*FP8_PROD+:FP8_PROD] = mul_95_result_i[2*i][0+:FP8_PROD];
+                end
             end
-            case (ab_dtype)
-                FP8: begin
-                    for (int i = 0; i < 2; i++) begin
-                        pp_inv[0][14*i+:7]   = {pp_1_s0[2*i][6:0]};
-                        pp_inv[1][14*i+:7]   = {pp_1_s0[2*i+1][6:0]};
-                        pp_inv[0][14*i+7+:7] = {pp_0_s0[2*i][6:0]};
-                        pp_inv[1][14*i+7+:7] = {pp_0_s0[2*i+1][6:0]};
-                    end
+            (mix && (ab_dtype == FP16)): begin
+                for (int i = 0; i < 2; i++) begin
+                    mant_prod[i*FP16_PROD +: FP16_PROD] = csa_42_o_s0[i][0][FP16_PROD-1:0] + {csa_42_o_s0[i][1][FP16_PROD-2:0], 1'b0};
                 end
-                FP16: begin
-                    for (int i = 0; i < 2; i++) begin
-                        pp_inv[0][23*i+:23] = {pp_comp_s1_output[2*i][22:0]};
-                        pp_inv[1][23*i+:23] = {pp_comp_s1_output[2*i+1][21:0], 1'd0};
-                    end
-                end
-                BF16: begin
-                    for (int i = 0; i < 2; i++) begin
-                        pp_inv[0][17*i+:17] = pp_comp_s1_output[2*i][16:0];
-                        pp_inv[1][17*i+:17] = {pp_comp_s1_output[2*i+1][15:0], 1'd0};
-                    end
-                end
-                default: begin
-                    pp_inv[0] = 48'dx;
-                    pp_inv[1] = 48'dx;
-                end
-            endcase
-        end else begin
-            for (int i = 0; i < 2; i++) begin
-                pp_inv[i] = 48'dx;
             end
-        end
+            (mix && (ab_dtype == BF16)): begin
+                for (int i = 0; i < 2; i++) begin
+                    mant_prod[i*BF16_PROD +: BF16_PROD] = csa_42_o_s0[i][0][BF16_PROD-1:0] + {csa_42_o_s0[i][1][BF16_PROD-2:0], 1'b0};
+                end
+            end
+            default: begin
+                mant_prod = 'd0;
+            end
+        endcase
+    end
+
+    // 4-2 compressor s1
+    // only for mixed fp8 fp16/bf16 mode and mixed int4/int8 int32 mode
+    always_comb begin
+        csa_42_i_s1 = '{default: 'd0};
+        unique case (mode)
+            MIXED_INT4, MIXED_INT8: begin
+                csa_42_i_s1[0] = $signed(csa_42_i_s0[0][0]);
+                csa_42_i_s1[1] = $signed({csa_42_i_s0[0][1], 1'd0});
+                csa_42_i_s1[2] = $signed(csa_42_i_s0[1][0]);
+                csa_42_i_s1[3] = $signed({csa_42_i_s0[0][1], 1'd0});
+            end
+            MIXED_FP8_FP16: begin
+                for (int i = 0; i < 4; i++) begin
+                    csa_42_i_s1[i] = {2'd0, postalign_prod[i*FP16_POSTALIGN+:FP16_POSTALIGN]};
+                    if (a_sign[i] ^ b_sign[i]) begin
+                        // csa_42_i_s1[i] = sticky_prod[i] ? ~csa_42_i_s1[i] : ~csa_42_i_s1[i] + 'd1;
+                        // move add 1 to 3-2 csa
+                        csa_42_i_s1[i] = ~csa_42_i_s1[i];
+                    end
+                end
+            end
+            MIXED_FP8_BF16: begin
+                for (int i = 0; i < 4; i++) begin
+                    csa_42_i_s1[i] = postalign_prod[i*BF16_POSTALIGN+:BF16_POSTALIGN];
+                    if (a_sign[i] ^ b_sign[i]) begin
+                        // csa_42_i_s1[i] = sticky_prod[i] ? ~csa_42_i_s1[i] : ~csa_42_i_s1[i] + 'd1;
+                        // move add 1 to 3-2 csa
+                        csa_42_i_s1[i] = ~csa_42_i_s1[i];
+                    end
+                end
+            end
+            default: begin
+                csa_42_i_s1 = '{default: 'd0};
+            end
+        endcase
+    end
+
+    // 3-2 compressor s2
+    always_comb begin
+        logic [2:0] sign;
+        sign = 'd0;
+        unique case (mode)
+            MIXED_FP8_FP16, MIXED_FP8_BF16: begin
+                csa_32_i_s2[0] = csa_42_o_s1[0];
+                csa_32_i_s2[1] = {csa_42_o_s1[1], 1'b0};
+                for (int i = 0; i < 4; i++) begin
+                    if (a_sign[i] ^ b_sign[i] & (~sticky_prod[i])) begin
+                        sign = sign + 'd1;
+                    end
+                end
+                csa_32_i_s2[2] = sign;
+            end
+            MIXED_FP16_FP32, MIXED_BF16_FP32: begin
+                for (int i = 0; i < 2; i++) begin
+                    csa_32_i_s2[i] = postalign_prod[i*FP32_POSTALIGN+:FP32_POSTALIGN];
+                    if (a_sign[i] ^ b_sign[i]) begin
+                        csa_32_i_s2[i] = ~csa_32_i_s2[i];
+                        if (~sticky_prod[i]) begin
+                            sign = sign + 'd1;
+                        end
+                    end
+                end
+                csa_32_i_s2[2] = sign;
+            end
+            STANDARD_FP32: begin
+                csa_32_i_s2[0] = csa_42_o_s0[0][0][FP16_PROD-1:0] + {csa_42_o_s0[0][1][FP16_PROD-2:0], 1'b0};
+                csa_32_i_s2[1] = (csa_42_o_s0[1][0][FP16_PROD-1:0] + {csa_42_o_s0[1][1][FP16_PROD-2:0], 1'b0}) << 12;
+                csa_32_i_s2[2] = mul_24_12_result_i;
+            end
+        endcase
+    end
+
+    // pp
+    always_comb begin
+        unique case (mode)
+            MIXED_FP8_FP16, MIXED_FP8_BF16, MIXED_FP16_FP32, MIXED_BF16_FP32, STANDARD_FP32: begin
+                pp[0] = csa_32_o_s2[0];
+                pp[1] = {csa_32_o_s2[1], 1'b0};
+            end
+            STANDARD_FP16: begin
+                pp[0] = {csa_42_o_s0[1][0][FP16_PROD-1:0], csa_42_o_s0[0][0][FP16_PROD-1:0]};
+                pp[1] = {
+                    csa_42_o_s0[1][1][FP16_PROD-2:0], 1'd0, csa_42_o_s0[0][1][FP16_PROD-2:0], 1'd0
+                };
+            end
+            STANDARD_BF16: begin
+                pp[0] = {csa_42_o_s0[1][0][BF16_PROD-1:0], csa_42_o_s0[0][0][BF16_PROD]};
+                pp[1] = {csa_42_o_s0[1][1][BF16_PROD-2:0], 1'd0, csa_42_o_s0[0][1][BF16_POSTALIGN-2:0],1'd0};
+            end
+            MIXED_INT4, MIXED_INT8: begin
+                pp[0] = $signed(csa_42_o_s1[0]);
+                pp[1] = $signed({csa_42_o_s1[1], 1'd0});
+            end
+        endcase
     end
 
     genvar i;
-    product_aligner u_product_aligner (
-        .mix              (mix),
-        .c_dtype          (c_dtype),
-        .ab_dtype         (ab_dtype),
-        .mant_prod_sum    (pp_aligner_input),
-        .shift_amount_prod(shift_amount_prod),
-        .rshift_stop_prod (rshift_stop_prod),
-
-        .postalign_prod_sum  (pp_aligner_output)
-    );
     generate
-        for (i = 0; i < 2; i = i + 1) begin : gen_csa_42_s0
+        for (i = 0; i < 2; i++) begin
             csa_42 #(
                 .width(25)
-            ) u_csa_42_s1 (
-                .cin  (1'b0),
-                .i0   (pp_comp_s1_input[4*i]),
-                .i1   (pp_comp_s1_input[4*i+1]),
-                .i2   (pp_comp_s1_input[4*i+2]),
-                .i3   (pp_comp_s1_input[4*i+3]),
-                .sum  (pp_comp_s1_output[2*i]),
-                .carry(pp_comp_s1_output[2*i+1]),
+            ) u_csa_42_s0 (
+                .i0   (csa_42_i_s0[i][0]),
+                .i1   (csa_42_i_s0[i][1]),
+                .i2   (csa_42_i_s0[i][2]),
+                .i3   (csa_42_i_s0[i][3]),
+                .cin  (),
+                .sum  (csa_42_o_s0[i][0]),
+                .carry(csa_42_o_s0[i][1]),
                 .cout ()
             );
         end
     endgenerate
 
-    assign pp_comp_s2_output[0] = pp_comp_s2_input[0] + pp_comp_s2_input[1];
-    assign pp_comp_s2_output[1] = pp_comp_s2_input[2] + pp_comp_s2_input[3];
-
     csa_42 #(
-        .width(49)
-    ) u_csa_42_s3 (
-        .cin  (1'b0),
-        .i0   (pp_comp_s3_input[0]),
-        .i1   (pp_comp_s3_input[1]),
-        .i2   (pp_comp_s3_input[2]),
-        .i3   (pp_comp_s3_input[3]),
-        .sum  (pp_comp_s3_output[0]),
-        .carry(pp_comp_s3_output[1]),
+        .width(FP16_POSTALIGN + 2)
+    ) u_csa_42 (
+        .i0   (csa_42_i_s1[0]),
+        .i1   (csa_42_i_s1[1]),
+        .i2   (csa_42_i_s1[2]),
+        .i3   (csa_42_i_s1[3]),
+        .cin  (),
+        .sum  (csa_42_o_s1[0]),
+        .carry(csa_42_o_s1[1]),
         .cout ()
     );
 
-    always_comb begin
-        if (mix || ab_dtype == FP32) begin
-            pp_final[0] = pp_comp_s3_output[0];
-            pp_final[1] = {pp_comp_s3_output[1][47:0], 1'd0};
-        end else begin
-            for (int i = 0; i < 2; i++) begin
-                pp_final[i] = {1'd0, pp_inv[i]};
-            end
-        end
-    end
+    csa_32 #(
+        .width(FP32_POSTALIGN + 1)
+    ) u_csa_32 (
+        .i0(csa_32_i_s2[0]),
+        .i1(csa_32_i_s2[1]),
+        .i2(csa_32_i_s2[3]),
+        .s (csa_32_o_s2[0]),
+        .c (csa_32_o_s2[1])
+    );
+
+    product_aligner u_product_aligner (
+        .mode             (mode),
+        .mant_prod        (mant_prod),
+        .shift_amount_prod(shift_amount_prod),
+        .rshift_stop_prod (rshift_stop_prod),
+        .postalign_prod   (postalign_prod),
+        .sticky_prod      (sticky_prod)
+    );
 
 endmodule

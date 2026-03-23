@@ -17,7 +17,7 @@ module mul (
         logic [17:0] mul_99_result[1:0];
         always_comb begin
             for (int i = 0; i < 2; i++) begin
-                mul_99_result[i] = mul_99_a[i] * mul_99_b[i];
+                mul_99_result[i] = $signed(mul_99_a[i]) * $signed(mul_99_b[i]);
             end
         end
 
@@ -27,7 +27,7 @@ module mul (
         logic [9:0] mul_55_result[1:0];
         always_comb begin
             for (int i = 0; i < 2; i++) begin
-                mul_55_result[i] = mul_55_a[i] * mul_55_b[i];
+                mul_55_result[i] = $signed(mul_55_a[i]) * $signed(mul_55_b[i]);
             end
         end
 
@@ -37,7 +37,7 @@ module mul (
         logic [13:0] mul_95_result[3:0];
         always_comb begin
             for (int i = 0; i < 4; i++) begin
-                mul_95_result[i] = mul_95_a[i] * mul_95_b[i];
+                mul_95_result[i] = $signed(mul_95_a[i]) * $signed(mul_95_b[i]);
             end
         end
 

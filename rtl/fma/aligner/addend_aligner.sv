@@ -7,7 +7,7 @@ module addend_aligner (
     input logic [ 1:0] lshift_stop_a,   // shift left exceed
     input logic [ 1:0] rshift_stop_a,   // shift right exceed
 
-    output logic [74:0] postalign_mant_a,  // 3m+5
+    output logic [74:0] postalign_mant_a,
     output logic [ 1:0] sticky_a
 );
 
