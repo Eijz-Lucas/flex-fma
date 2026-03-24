@@ -1,5 +1,5 @@
 import fma_pkg::*;
-module lza (
+module lzc (
     input  logic [3*MANT_FP32+5:0] result,
     input  logic [            3:0] mode,
     output logic [           11:0] loc,
