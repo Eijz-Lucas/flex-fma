@@ -2,7 +2,7 @@ import fma_pkg::*;
 module lzc (
     input  logic [3*MANT_FP32+5:0] result,
     input  logic [            3:0] mode,
-    output logic [           11:0] loc,
+    output logic [           11:0] lzc,
     output logic [            1:0] no_one
 );
     logic [          3*MANT_FP32+5:0] segment_1;
@@ -53,20 +53,20 @@ module lzc (
     end
 
     always_comb begin
-        loc = 'd0;
+        lzc = 'd0;
         no_one = 'd0;
         unique case (mode)
             STANDARD_FP16, STANDARD_BF16: begin
-                loc[0+:6] = loc_segment_2[0];
-                loc[6+:6] = loc_segment_2[1];
+                lzc[0+:6] = loc_segment_2[0];
+                lzc[6+:6] = loc_segment_2[1];
                 no_one = no_one_segment_2;
             end
             STANDARD_FP32, MIXED_FP8_FP16, MIXED_FP8_BF16, MIXED_FP16_FP32, MIXED_BF16_FP32: begin
-                loc = loc_segment_1;
+                lzc = loc_segment_1;
                 no_one = no_one_segment_1;
             end
             default: begin
-                loc = 'dx;
+                lzc = 'dx;
                 no_one = 'dx;
             end
         endcase

@@ -1,27 +1,24 @@
 // Perform floating-point arithmetic: A * B + C
 // Support different modes and rounding modes
-module fma_top import fpu_pkg::*; (
-    input  logic            clk,
-    input  logic            rst_n,
+import fma_pkg::*;
+module fma_top (
+    input logic clk,
+    input logic rst_n,
 
-    input  logic [3:0]      mode,
-    input  logic [1:0]      round_mode,
+    input logic [3:0] mode,
+    input logic       round_mode,
 
-    input  logic            valid_in,
-    output logic            ready_in,
+    input  logic valid_in,
+    output logic ready_in,
 
-    input  logic [31:0]     a,
-    input  logic [31:0]     b,
-    input  logic [31:0]     c,
+    input logic [31:0] a,
+    input logic [31:0] b,
+    input logic [31:0] c,
 
-    output logic            valid_out,
-    input  logic            ready_out,
+    output logic valid_out,
+    input  logic ready_out,
 
-    output logic [31:0]     result,
-    output logic [3:0]      overflow,
-    output logic [3:0]      underflow,
-    output logic [3:0]      inexact,
-    output logic [3:0]      invalid
+    output logic [31:0] result
 );
 
     logic [4:0] pipeline_valid;
@@ -32,396 +29,560 @@ module fma_top import fpu_pkg::*; (
     assign valid_out = pipeline_valid[4];
     assign pipeline_ready[4] = ready_out;
 
-    /******************************* Stage 1 *******************************/
-    // Note for multiple fp32 mode:
-    // In multiple fp32 mode, each input generates 2 outputs for the next stage, low bit & high bit.
-    // So the input will be stalled until low bit is transfered.
+    /******************************* Stage 0 *******************************/
+    // extractor, mul, aligner
 
-    // 0: low 12-bit, 1: high 12-bit
-    logic           fp32_high;
-    
-    logic [2:0]     c_dtype;
-    logic [2:0]     ab_dtype;
-    logic [3:0]     a_nan, b_nan, c_nan;
-    logic [3:0]     a_inf, b_inf, c_inf;
-    logic           mix;
-    logic [31:0]    a_mant, b_mant, c_mant;
-    logic [19:0]    a_exp, b_exp, c_exp;
-    logic [3:0]     a_sign, b_sign, c_sign;
-    logic [3:0]     a_zero, b_zero;
-
-    logic [17:0]    pp_0_s0 [0:3];
-    logic [24:0]    pp_1_s0 [0:3];
-
-    logic [27:0]    postalign_exp;
-    logic [27:0]    shift_amount_a;
-    logic [19:0]    shift_amount_prod;
-    logic [3:0]     lshift_stop_a;
-    logic [3:0]     rshift_stop_a;
-    logic [1:0]     rshift_stop_prod;
-
-    logic [3:0]     mode_s1;
-    logic [1:0]     round_mode_s1;
-    logic           fp32_high_s1;
-
-    logic [2:0]     c_dtype_s1;
-    logic [2:0]     ab_dtype_s1;
-    logic [3:0]     a_nan_s1, b_nan_s1, c_nan_s1;
-    logic [3:0]     a_inf_s1, b_inf_s1, c_inf_s1;
-    logic           mix_s1;
-    logic [31:0]    c_mant_s1;
-    logic [19:0]    a_exp_s1, b_exp_s1, c_exp_s1;
-    logic [3:0]     a_sign_s1, b_sign_s1, c_sign_s1;
-    logic [3:0]     a_zero_s1, b_zero_s1;
-    
-    logic [17:0]    pp_0_s0_s1  [0:3];
-    logic [24:0]    pp_1_s0_s1  [0:3];
-
-    logic [27:0]    postalign_exp_s1;
-    logic [27:0]    shift_amount_a_s1;
-    logic [19:0]    shift_amount_prod_s1;
-    logic [3:0]     lshift_stop_a_s1;
-    logic [3:0]     rshift_stop_a_s1;
-    logic [1:0]     rshift_stop_prod_s1;
-
-    `UNUSED_VAR(a_exp_s1)
-    `UNUSED_VAR(b_exp_s1)
-    `UNUSED_VAR(c_exp_s1)
-    
-    logic ready_s0;
-
-    // In multiple fp32 mode, the `fp32_high` signal toggles when a transfer fires to the next stage.
-    always_ff @(posedge clk or negedge rst_n) begin
-        if(!rst_n) begin
-            fp32_high <= 1'b0;
-        end else if (pipeline_valid[0] && ready_s0 && (mode == MULTIPLE_FP32)) begin
-            fp32_high <= ~fp32_high;
-        end
-    end
+    // extractor
+    logic [ 3:0] mode_s0;
+    logic [ 2:0] c_dtype_s0;
+    logic [ 2:0] ab_dtype_s0;
+    logic        mix_s0;
+    logic [ 3:0] a_nan_s0;
+    logic [ 3:0] b_nan_s0;
+    logic [ 3:0] c_nan_s0;
+    logic [ 3:0] a_inf_s0;
+    logic [ 3:0] b_inf_s0;
+    logic [ 3:0] c_inf_s0;
+    logic [ 3:0] a_zero_s0;
+    logic [ 3:0] b_zero_s0;
+    logic [31:0] a_mant_s0;
+    logic [31:0] b_mant_s0;
+    logic [31:0] c_mant_s0;
+    logic [19:0] a_exp_s0;
+    logic [19:0] b_exp_s0;
+    logic [19:0] c_exp_s0;
+    logic [ 3:0] a_sign_s0;
+    logic [ 3:0] b_sign_s0;
+    logic [ 3:0] c_sign_s0;
 
     extractor u_extractor (
-        .a                  (a),
-        .b                  (b),
-        .c                  (c),
-        .mode               (mode),
-        
-        .c_dtype            (c_dtype),
-        .ab_dtype           (ab_dtype),
-        .a_nan              (a_nan), 
-        .b_nan              (b_nan), 
-        .c_nan              (c_nan),
-        .a_inf              (a_inf), 
-        .b_inf              (b_inf), 
-        .c_inf              (c_inf),
-        .a_zero             (a_zero),
-        .b_zero             (b_zero),
-        .mix                (mix),
-        .a_mant             (a_mant), 
-        .b_mant             (b_mant), 
-        .c_mant             (c_mant),
-        .a_exp              (a_exp), 
-        .b_exp              (b_exp), 
-        .c_exp              (c_exp),
-        .a_sign             (a_sign), 
-        .b_sign             (b_sign), 
-        .c_sign             (c_sign)
+        .a       (a),
+        .b       (b),
+        .c       (c),
+        .mode    (mode_s0),
+        .c_dtype (c_dtype_s0),
+        .ab_dtype(ab_dtype_s0),
+        .mix     (mix_s0),
+        .a_nan   (a_nan_s0),
+        .b_nan   (b_nan_s0),
+        .c_nan   (c_nan_s0),
+        .a_inf   (a_inf_s0),
+        .b_inf   (b_inf_s0),
+        .c_inf   (c_inf_s0),
+        .a_zero  (a_zero_s0),
+        .b_zero  (b_zero_s0),
+        .a_mant  (a_mant_s0),
+        .b_mant  (b_mant_s0),
+        .c_mant  (c_mant_s0),
+        .a_exp   (a_exp_s0),
+        .b_exp   (b_exp_s0),
+        .c_exp   (c_exp_s0),
+        .a_sign  (a_sign_s0),
+        .b_sign  (b_sign_s0),
+        .c_sign  (c_sign_s0)
     );
 
-    booth_mul u_booth_mul (
-        .a                  (a_mant),
-        .b                  (b_mant),
-        .ab_dtype           (ab_dtype),
-        .fp32_high          (fp32_high),
-        
-        .pp_0_s0            (pp_0_s0), 
-        .pp_1_s0            (pp_1_s0)
+    // mul
+    logic [17:0] mul_99_result_o_s0    [1:0];
+    logic [ 9:0] mul_55_result_o_s0    [1:0];
+    logic [13:0] mul_95_result_o_s0    [3:0];
+    logic [35:0] mul_24_12_result_o_s0;
+
+    mul u_mul (
+        .a_mant            (a_mant_s0),
+        .b_mant            (b_mant_s0),
+        .ab_dtype          (ab_dtype_s0),
+        .mul_99_result_o   (mul_99_result_o_s0),
+        .mul_55_result_o   (mul_55_result_o_s0),
+        .mul_95_result_o   (mul_95_result_o_s0),
+        .mul_24_12_result_o(mul_24_12_result_o_s0)
     );
+
+    // aligner
+    logic [19:0] postalign_exp_s0;
+    logic [11:0] shift_amount_a_s0;
+    logic [19:0] shift_amount_prod_s0;
+    logic [ 1:0] lshift_stop_a_s0;
+    logic [ 1:0] rshift_stop_a_s0;
+    logic [ 3:0] rshift_stop_prod_s0;
 
     aligner u_aligner (
-        .mode               (mode),
-        .mix                (mix),
-        .c_dtype            (c_dtype),
-        .ab_dtype           (ab_dtype),
-        .exp_a              (a_exp), 
-        .exp_b              (b_exp), 
-        .exp_c              (c_exp),
-        
-        .postalign_exp      (postalign_exp), 
-        .shift_amount_a     (shift_amount_a), 
-        .shift_amount_prod  (shift_amount_prod), 
-        .lshift_stop_a      (lshift_stop_a), 
-        .rshift_stop_a      (rshift_stop_a), 
-        .rshift_stop_prod   (rshift_stop_prod)
+        .mode             (mode_s0),
+        .mix              (mix_s0),
+        .c_dtype          (c_dtype_s0),
+        .ab_dtype         (ab_dtype_s0),
+        .exp_a            (exp_a_s0),
+        .exp_b            (exp_b_s0),
+        .exp_c            (exp_c_s0),
+        .postalign_exp    (postalign_exp_s0),
+        .shift_amount_a   (shift_amount_a_s0),
+        .shift_amount_prod(shift_amount_prod_s0),
+        .lshift_stop_a    (lshift_stop_a_s0),
+        .rshift_stop_a    (rshift_stop_a_s0),
+        .rshift_stop_prod (rshift_stop_prod_s0)
     );
 
-    // stall pipeline
-    assign pipeline_ready[0] = (mode == MULTIPLE_FP32)? ready_s0 && fp32_high : ready_s0;
 
-    localparam DATAW_STAGE1 = 
-        4 + 2 + 1 + // mode, round_mode, fp32_high
-        3 + 3 + 4*3 + 4*3 + 1 + 32 + 20*3 + 4*3 + 4*2 + // c_dtype, ab_dtype, a_nan, b_nan, c_nan, a_inf, b_inf, c_inf, mix, c_mant, a_exp, b_exp, c_exp, a_sign, b_sign, c_sign, a_zero, b_zero
-        18*4 + 25*4 + // pp_0_s0, pp_1_s0
-        28 + 28 + 20 + 4 + 4 + 2; // postalign_exp, shift_amount_a, shift_amount_prod, lshift_stop_a, rshift_stop_a, rshift_stop_prod
 
-    pipe_register #(
-        .DATAW              (DATAW_STAGE1)
-    ) pipe_reg_stage1 (
-        .clk                (clk),
-        .rst_n              (rst_n),
-        .valid_in           (pipeline_valid[0]),
-        .ready_in           (ready_s0),
-        .valid_out          (pipeline_valid[1]),
-        .ready_out          (pipeline_ready[1]),
-        .data_in            ({
-            mode, round_mode, fp32_high,
-            c_dtype, ab_dtype, a_nan, b_nan, c_nan, a_inf, b_inf, c_inf, mix, c_mant, a_exp, b_exp, c_exp, a_sign, b_sign, c_sign, a_zero, b_zero,
-            pp_0_s0[0], pp_0_s0[1], pp_0_s0[2], pp_0_s0[3], pp_1_s0[0], pp_1_s0[1], pp_1_s0[2], pp_1_s0[3],
-            postalign_exp, shift_amount_a, shift_amount_prod, lshift_stop_a, rshift_stop_a, rshift_stop_prod
-        }),
-        .data_out           ({
-            mode_s1, round_mode_s1, fp32_high_s1,
-            c_dtype_s1, ab_dtype_s1, a_nan_s1, b_nan_s1, c_nan_s1, a_inf_s1, b_inf_s1, c_inf_s1, mix_s1,
-            c_mant_s1, a_exp_s1, b_exp_s1, c_exp_s1, a_sign_s1, b_sign_s1, c_sign_s1, a_zero_s1, b_zero_s1, 
-            pp_0_s0_s1[0], pp_0_s0_s1[1], pp_0_s0_s1[2], pp_0_s0_s1[3], pp_1_s0_s1[0], pp_1_s0_s1[1], pp_1_s0_s1[2], pp_1_s0_s1[3],
-            postalign_exp_s1, shift_amount_a_s1, shift_amount_prod_s1, lshift_stop_a_s1, rshift_stop_a_s1, rshift_stop_prod_s1
-        })
+    /******************************* Stage 1 *******************************/
+    // adder_tree, addend_aligner
+
+    logic [3:0]
+        a_nan_s1,
+        b_nan_s1,
+        c_nan_s1,
+        a_inf_s1,
+        b_inf_s1,
+        c_inf_s1,
+        a_zero_s1,
+        b_zero_s1,
+        a_mant_s1,
+        b_mant_s1,
+        c_mant_s1,
+        a_exp_s1,
+        b_exp_s1,
+        c_exp_s1,
+        a_sign_s1,
+        b_sign_s1,
+        c_sign_s1;
+    logic [           19:0] postalign_exp_s1;
+    logic [           11:0] shift_amount_a_s1;
+    logic [            1:0] lshift_stop_a_s1;
+    logic [            3:0] rshift_stop_a_s1;
+
+    // adder_tree
+    logic                   mix_s1;
+    logic [            2:0] c_dtype_s1;
+    logic [            2:0] ab_dtype_s1;
+    logic [            3:0] mode_s1;
+    logic [           19:0] shift_amount_prod_s1;
+    logic [            3:0] rshift_stop_prod_s1;
+    logic [            3:0] sticky_prod_s1;
+    logic [           17:0] mul_99_result_i_s1    [1:0];
+    logic [            9:0] mul_55_result_i_s1    [1:0];
+    logic [           13:0] mul_95_result_i_s1    [3:0];
+    logic [           35:0] mul_24_12_result_i_s1;
+    logic [2*MANT_FP32+4:0] pp_s1                 [0:1];
+
+    adder_tree u_adder_tree (
+        .mix               (mix_s1),
+        .c_dtype           (c_dtype_s1),
+        .ab_dtype          (ab_dtype_s1),
+        .mode              (mode_s1),
+        .a_sign            (a_sign_s1),
+        .b_sign            (b_sign_s1),
+        .shift_amount_prod (shift_amount_prod_s1),
+        .rshift_stop_prod  (rshift_stop_prod_s1),
+        .sticky_prod       (sticky_prod_s1),
+        .mul_99_result_i   (mul_99_result_i_s1),
+        .mul_55_result_i   (mul_55_result_i_s1),
+        .mul_95_result_i   (mul_95_result_i_s1),
+        .mul_24_12_result_i(mul_24_12_result_i_s1),
+        .pp                (pp_s1)
+    );
+
+    // addend_aligner
+    logic [31:0] mant_addend_s1;
+    logic [27:0] sft_amt_addend_s1;
+    logic [ 1:0] lsft_stop_addend_s1;
+    logic [ 1:0] rsft_stop_addend_s1;
+    logic [74:0] postalign_mant_addend_s1;
+    logic [ 1:0] sticky_addend_s1;
+
+    assign sft_amt_addend_s1   = shift_amount_a_s1;
+    assign lsft_stop_addend_s1 = lshift_stop_a_s1;
+    assign rsft_stop_addend_s1 = rshift_stop_a_s1;
+
+    addend_aligner u_addend_aligner (
+        .mode                 (mode_s1),
+        .ab_dtype             (ab_dtype_s1),
+        .mant_addend          (mant_addend_s1),
+        .sft_amt_addend       (sft_amt_addend_s1),
+        .lsft_stop_addend     (lsft_stop_addend_s1),
+        .rsft_stop_addend     (rsft_stop_addend_s1),
+        .postalign_mant_addend(postalign_mant_addend_s1),
+        .sticky_addend        (sticky_addend_s1)
     );
 
     /******************************* Stage 2 *******************************/
-    // Note for multiple fp32 mode:
-    // In multiple fp32 mode, each input data is either high bit or low bit, marked by `fp32_high_s1`, in an iterleaving way.
-    // For low bit, no output is generated, and the result (`pp_final_s1`) is latched in `pp_final_s1_r`.
-    // For high bit, `pp_final_s1_r` is used to obtain the final output, and `pp_final_s1_r` is reset to 0.
+    // addend_adder, final_adder, lzc
 
-    logic [48:0]    pp_final_s1 [0:1];
-    logic [36:0]    pp_final_s1_r [0:1];
-    logic [73:0]    postalign_mant_addend_s1;
+    logic                   mix_s2;
+    logic [            2:0] c_dtype_s2;
+    logic [            2:0] ab_dtype_s2;
+    logic [            3:0] sticky_prod_s2;
 
-    logic [1:0]     round_mode_s2;
-    logic [2:0]     c_dtype_s2;
-    logic [2:0]     ab_dtype_s2;
-    logic [3:0]     a_nan_s2, b_nan_s2, c_nan_s2;
-    logic [3:0]     a_inf_s2, b_inf_s2, c_inf_s2;
-    logic [3:0]     a_zero_s2, b_zero_s2;
-    logic           mix_s2;
-    logic [3:0]     a_sign_s2, b_sign_s2, c_sign_s2;
-    logic [48:0]    pp_final_s2 [0:1];
-    logic [73:0]    postalign_mant_addend_s2;
-    logic [27:0]    postalign_exp_s2;
-    logic [3:0]     lshift_stop_a_s2;
+    // addend_adder
+    logic [3*MANT_FP32+5:0] postalign_mant_addend_s2;
+    logic [2*MANT_FP32+4:0] pp_s2                    [0:1];
+    logic [            3:0] a_sign_s2;
+    logic [            3:0] b_sign_s2;
+    logic [            3:0] c_sign_s2;
+    logic [            3:0] mode_s2;
+    logic [            1:0] sticky_addend_s2;
+    logic [3*MANT_FP32+6:0] addend_sum_s2            [0:1];
 
-    logic           valid_s1, ready_s1;
-
-    always_ff @(posedge clk or negedge rst_n) begin
-        if (!rst_n) begin
-            pp_final_s1_r <= '{37'd0, 37'd0};
-        end else if (pipeline_ready[1] && pipeline_valid[1] && (c_dtype_s1 == FP32) && !mix_s1) begin
-            pp_final_s1_r <= fp32_high_s1? '{37'd0, 37'd0} : '{pp_final_s1[0][12+:37], pp_final_s1[1][12+:37]};
-        end
-    end
-
-    adder_tree u_adder_tree (
-        .mix                (mix_s1),
-        .c_dtype            (c_dtype_s1),
-        .ab_dtype           (ab_dtype_s1),
-        .a_sign             (a_sign_s1),
-        .b_sign             (b_sign_s1),
-
-        .shift_amount_prod  (shift_amount_prod_s1),
-        .rshift_stop_prod   (rshift_stop_prod_s1),
-
-        .pp_0_s0            (pp_0_s0_s1), 
-        .pp_1_s0            (pp_1_s0_s1), 
-        .pp_fp32_low        (pp_final_s1_r),    // low 36bit partial product for fp32 multiplication, from the last output of `pp_final`
-        
-        .pp_final           (pp_final_s1)
+    addend_adder u_addend_adder (
+        .postalign_mant_addend(postalign_mant_addend_s2),
+        .pp                   (pp_s2),
+        .a_sign               (a_sign_s2),
+        .b_sign               (b_sign_s2),
+        .c_sign               (c_sign_s2),
+        .mode                 (mode_s2),
+        .sticky_addend        (sticky_addend_s2),
+        .addend_sum           (addend_sum_s2)
     );
 
-    addend_aligner u_addend_aligner (
-        .mode               (mode_s1),
-        .ab_dtype           (ab_dtype_s1),
-        .mant_a             (c_mant_s1),
-        .shift_amount_a     (shift_amount_a_s1),
-        .lshift_stop_a      (lshift_stop_a_s1),
-        .rshift_stop_a      (rshift_stop_a_s1),
+    // final_adder
+    logic [3*MANT_FP32+5:0] result_mant_s2;
+    logic [            1:0] result_sign_s2;
 
-        .postalign_mant_a   (postalign_mant_addend_s1)
+    final_adder u_final_adder (
+        .mode       (mode_s2),
+        .a_sign     (a_sign_s2),
+        .b_sign     (b_sign_s2),
+        .c_sign     (c_sign_s2),
+        .addend_sum (addend_sum_s2),
+        .result_mant(result_mant_s2),
+        .result_sign(result_sign_s2)
     );
 
-    // filter pipeline
-    assign pipeline_ready[1] = (mode_s1 == MULTIPLE_FP32)? ready_s1 || !fp32_high_s1 : ready_s1;               // Since low bit generates no output, `pipeline_ready[1]` can be asserted even when the next stage is not ready
-    assign valid_s1 = (mode_s1 == MULTIPLE_FP32)? pipeline_valid[1] && fp32_high_s1 : pipeline_valid[1];       // Only high bit generates output.
-
-    localparam DATAW_STAGE2 = 
-        2 + 3 + 3 + 4*3 + 4*3 + 1 + 4*3 + 4*2 + // round_mode_s1, c_dtype_s1, ab_dtype_s1, a_nan_s1, b_nan_s1, c_nan_s1, a_inf_s1, b_inf_s1, c_inf_s1, mix_s1, a_sign_s1, b_sign_s1, c_sign_s1, a_zero_s1, b_zero_s1, 
-        49*2 + // pp_final_s1
-        74 + 28 + 4; // postalign_mant_addend_s1, postalign_exp_s1, lshift_stop_a_s1
-    
-    pipe_register #(
-        .DATAW              (DATAW_STAGE2)
-    ) pipe_reg_stage2 (
-        .clk                (clk),
-        .rst_n              (rst_n),
-        .valid_in           (valid_s1),
-        .ready_in           (ready_s1),
-        .valid_out          (pipeline_valid[2]),
-        .ready_out          (pipeline_ready[2]),
-        .data_in            ({
-            round_mode_s1, c_dtype_s1, ab_dtype_s1, a_nan_s1, b_nan_s1, c_nan_s1, a_inf_s1, b_inf_s1, c_inf_s1, mix_s1, a_sign_s1, b_sign_s1, c_sign_s1, a_zero_s1, b_zero_s1,
-            pp_final_s1[0], pp_final_s1[1],
-            postalign_mant_addend_s1, postalign_exp_s1, lshift_stop_a_s1
-        }),
-        .data_out           ({
-            round_mode_s2, c_dtype_s2, ab_dtype_s2, a_nan_s2, b_nan_s2, c_nan_s2, a_inf_s2, b_inf_s2, c_inf_s2, mix_s2, a_sign_s2, b_sign_s2, c_sign_s2, a_zero_s2, b_zero_s2,
-            pp_final_s2[0], pp_final_s2[1], 
-            postalign_mant_addend_s2, postalign_exp_s2, lshift_stop_a_s2
-        })
+    // lzc
+    logic [11:0] lzc_s2;
+    logic [ 1:0] no_one_s2;
+    lzc u_lzc (
+        .result(result_mant_s2),
+        .mode  (mode_s2),
+        .lzc   (lzc_s2),
+        .no_one(no_one_s2)
     );
 
     /******************************* Stage 3 *******************************/
+    // normalizer
+    logic [3*MANT_FP32+5:0] result_mant_s3;
+    logic [            1:0] result_sign_s3;
+    logic [           11:0] lzc_s3;
+    logic [            1:0] no_one_s3;
+    logic [            3:0] mode_s3;
+    logic [3:0]
+        a_nan_s3,
+        b_nan_s3,
+        c_nan_s3,
+        a_inf_s3,
+        b_inf_s3,
+        c_inf_s3,
+        a_sign_s3,
+        b_sign_s3,
+        c_sign_s3,
+        a_zero_s3,
+        b_zero_s3;
+    logic        round_mode_s3;
+    logic [19:0] postalign_exp_s3;
+    logic [ 1:0] sticky_addend_s3;
+    logic [ 3:0] sticky_prod_s3;
+    logic [31:0] result_s3;
 
-    logic [74:0]    addend_sum [0:1];
-    logic           int_overflow_p;
-    logic           int_overflow_n;
-    
-    logic [73:0]    result_unnorm_s2;
-    logic [3:0]     result_sign_s2;
-    logic [19:0]    loc_s2;
-    logic [3:0]     no_one_s2;
-
-    logic [73:0]    result_unnorm_s3;
-    logic [3:0]     result_sign_s3;
-    logic [19:0]    loc_s3;
-    logic [3:0]     no_one_s3;
-    logic           int_overflow_p_s3;
-    logic           int_overflow_n_s3;
-
-    logic [1:0]     round_mode_s3;
-    logic [2:0]     c_dtype_s3;
-    logic [2:0]     ab_dtype_s3;
-    logic [3:0]     a_nan_s3, b_nan_s3, c_nan_s3;
-    logic [3:0]     a_inf_s3, b_inf_s3, c_inf_s3;
-    logic           mix_s3;
-    logic [3:0]     a_sign_s3, b_sign_s3, c_sign_s3;
-    logic [3:0]     a_zero_s3, b_zero_s3;
-    logic [27:0]    postalign_exp_s3;
-    logic [3:0]     lshift_stop_a_s3;
-
-    `UNUSED_VAR(ab_dtype_s3)
-    `UNUSED_VAR(lshift_stop_a_s3)
-
-    addend_adder u_addend_adder (
-        .postalign_mant_addend  (postalign_mant_addend_s2),
-        .pp                     (pp_final_s2),
-        .mix                    (mix_s2),
-        .a_sign                 (a_sign_s2),
-        .b_sign                 (b_sign_s2),
-        .c_sign                 (c_sign_s2),
-        .ab_dtype               (ab_dtype_s2),
-        .c_dtype                (c_dtype_s2),
-        
-        .addend_sum             (addend_sum)
+    fma_normalizer u_fma_normalizer (
+        .result_mant  (result_mant_s3),
+        .result_sign  (result_sign_s3),
+        .lzc          (lzc_s3),
+        .no_one       (no_one_s3),
+        .mode         (mode_s3),
+        .a_nan        (a_nan_s3),
+        .b_nan        (b_nan_s3),
+        .c_nan        (c_nan_s3),
+        .a_inf        (a_inf_s3),
+        .b_inf        (b_inf_s3),
+        .c_inf        (c_inf_s3),
+        .a_sign       (a_sign_s3),
+        .b_sign       (b_sign_s3),
+        .c_sign       (c_sign_s3),
+        .a_zero       (a_zero_s3),
+        .b_zero       (b_zero_s3),
+        .round_mode   (round_mode_s3),
+        .postalign_exp(postalign_exp_s3),
+        .sticky_addend(sticky_addend_s3),
+        .sticky_prod  (sticky_prod_s3),
+        .result       (result_s3)
     );
 
-    final_adder u_final_adder (
-        .mix                    (mix_s2),    
-        .c_dtype                (c_dtype_s2),    
-        .addend_sum             (addend_sum),
 
-        .result                 (result_unnorm_s2),
-        .result_sign            (result_sign_s2),
-        .int_overflow_p         (int_overflow_p),
-        .int_overflow_n         (int_overflow_n)
+    // stage 0 pipeline register
+    localparam DATAW_STAGE0 = $bits(
+        {
+            // extractor
+            mode_s0,
+            c_dtype_s0,
+            ab_dtype_s0,
+            mix_s0,
+            a_nan_s0,
+            b_nan_s0,
+            c_nan_s0,
+            a_inf_s0,
+            b_inf_s0,
+            c_inf_s0,
+            a_zero_s0,
+            b_zero_s0,
+            a_mant_s0,
+            b_mant_s0,
+            c_mant_s0,
+            a_exp_s0,
+            b_exp_s0,
+            c_exp_s0,
+            a_sign_s0,
+            b_sign_s0,
+            c_sign_s0,
+
+            // mul
+            ab_dtype_s0,
+            mul_99_result_o_s0[0],
+            mul_99_result_o_s0[1],
+            mul_55_result_o_s0[0],
+            mul_55_result_o_s0[1],
+            mul_95_result_o_s0[0],
+            mul_95_result_o_s0[1],
+            mul_95_result_o_s0[2],
+            mul_95_result_o_s0[3],
+            mul_24_12_result_o_s0,
+
+            // aligner
+            postalign_exp_s0,
+            shift_amount_a_s0,
+            shift_amount_prod_s0,
+            lshift_stop_a_s0,
+            rshift_stop_a_s0,
+            rshift_stop_prod_s0
+        }
     );
-
-    lza u_lza(
-        .addend_sum             (addend_sum),
-        .c_dtype                (c_dtype_s2),
-        .ab_dtype               (ab_dtype_s2),
-        .mix                    (mix_s2),
-
-        .loc                    (loc_s2),
-        .no_one                 (no_one_s2)
-    );
-
-    localparam DATAW_STAGE3 = 
-        2 + 3 + 3 + 4*3 + 4*3 + 1 + 4*3 + 4*2 + // round_mode_s2, c_dtype_s2, ab_dtype_s2, a_nan_s2, b_nan_s2, c_nan_s2, a_inf_s2, b_inf_s2, c_inf_s2, mix_s2, a_sign_s2, b_sign_s2, c_sign_s2 a_zero_s2, b_zero_s2
-        28 + 4 + 2 + // postalign_exp_s2, lshift_stop_a_s2, int_overflow_p, int_overflow_n,
-        74 + 4 + 20 + 4; // result_unnorm_s2, result_sign_s2, loc_s2, no_one_s2
 
     pipe_register #(
-        .DATAW              (DATAW_STAGE3)
-    ) pipe_reg_stage3 (
-        .clk                (clk),
-        .rst_n              (rst_n),
-        .valid_in           (pipeline_valid[2]),
-        .ready_in           (pipeline_ready[2]),
-        .valid_out          (pipeline_valid[3]),
-        .ready_out          (pipeline_ready[3]),
-        .data_in            ({
-            round_mode_s2, c_dtype_s2, ab_dtype_s2, a_nan_s2, b_nan_s2, c_nan_s2, a_inf_s2, b_inf_s2, c_inf_s2, mix_s2, a_sign_s2, b_sign_s2, c_sign_s2, a_zero_s2, b_zero_s2,
-            postalign_exp_s2, lshift_stop_a_s2, int_overflow_p, int_overflow_n,
-            result_unnorm_s2, result_sign_s2, loc_s2, no_one_s2
+        .DATAW(DATAW_STAGE1)
+    ) pipe_reg_stage0 (
+        .clk(clk),
+        .rst_n(rst_n),
+        .valid_in(pipeline_valid[0]),
+        .ready_in(pipeline_ready[0]),
+        .valid_out(pipeline_valid[1]),
+        .ready_out(pipeline_ready[1]),
+        .data_in({
+            // extractor
+            mode_s0,
+            c_dtype_s0,
+            ab_dtype_s0,
+            mix_s0,
+            a_nan_s0,
+            b_nan_s0,
+            c_nan_s0,
+            a_inf_s0,
+            b_inf_s0,
+            c_inf_s0,
+            a_zero_s0,
+            b_zero_s0,
+            a_mant_s0,
+            b_mant_s0,
+            c_mant_s0,
+            a_exp_s0,
+            b_exp_s0,
+            c_exp_s0,
+            a_sign_s0,
+            b_sign_s0,
+            c_sign_s0,
+
+            // mul
+            ab_dtype_s0,
+
+            // aligner
+            postalign_exp_s0,
+            shift_amount_a_s0,
+            shift_amount_prod_s0,
+            lshift_stop_a_s0,
+            rshift_stop_a_s0,
+            rshift_stop_prod_s0
         }),
-        .data_out           ({
-            round_mode_s3, c_dtype_s3, ab_dtype_s3, a_nan_s3, b_nan_s3, c_nan_s3, a_inf_s3, b_inf_s3, c_inf_s3, mix_s3, a_sign_s3, b_sign_s3, c_sign_s3, a_zero_s3, b_zero_s3,
-            postalign_exp_s3, lshift_stop_a_s3, int_overflow_p_s3, int_overflow_n_s3,
-            result_unnorm_s3, result_sign_s3, loc_s3, no_one_s3
+        .data_out({
+            // extractor
+            mode_s1,
+            c_dtype_s1,
+            ab_dtype_s1,
+            mix_s1,
+            a_nan_s1,
+            b_nan_s1,
+            c_nan_s1,
+            a_inf_s1,
+            b_inf_s1,
+            c_inf_s1,
+            a_zero_s1,
+            b_zero_s1,
+            a_mant_s1,
+            b_mant_s1,
+            c_mant_s1,
+            a_exp_s1,
+            b_exp_s1,
+            c_exp_s1,
+            a_sign_s1,
+            b_sign_s1,
+            c_sign_s1,
+
+            // mul
+            ab_dtype_s1,
+
+            // aligner
+            postalign_exp_s1,
+            shift_amount_a_s1,
+            shift_amount_prod_s1,
+            lshift_stop_a_s1,
+            rshift_stop_a_s1,
+            rshift_stop_prod_s1
         })
     );
 
-    /******************************* Stage 4 *******************************/
+    // stage 1 pipeline register
+    localparam DATAW_STAGE1 = $bits(
+        {
+            // adder_tree
+            mix_s1,
+            c_dtype_s1,
+            ab_dtype_s1,
+            mode_s1,
+            a_sign_s1,
+            b_sign_s1,
+            sticky_prod_s1,
+            pp_s1[0],
+            pp_s1[1],
 
-    logic [31:0]    result_s3;
-    logic [3:0]     overflow_s3;
-    logic [3:0]     underflow_s3;
-    logic [3:0]     inexact_s3;
-    logic [3:0]     invalid_s3;
-    
-    normalizer u_normalizer (
-        .mix                    (mix_s3),
-        .c_dtype                (c_dtype_s3),
-        .ab_dtype               (ab_dtype_s3),
-        .round_mode             (round_mode_s3),
-        .result_in              (result_unnorm_s3),
-        .result_sign            (result_sign_s3),
-        .lza                    (loc_s3),
-        .no_one                 (no_one_s3),
-        .a_nan                  (a_nan_s3),
-        .b_nan                  (b_nan_s3),
-        .c_nan                  (c_nan_s3),
-        .a_inf                  (a_inf_s3),
-        .b_inf                  (b_inf_s3),
-        .c_inf                  (c_inf_s3),
-        .a_sign                 (a_sign_s3),
-        .b_sign                 (b_sign_s3),
-        .c_sign                 (c_sign_s3),
-        .a_zero                 (a_zero_s3),
-        .b_zero                 (b_zero_s3),
-        .postalign_exp          (postalign_exp_s3),
-        .int_overflow_p         (int_overflow_p_s3),
-        .int_overflow_n         (int_overflow_n_s3),
-        
-        .result                 (result_s3),
-        .overflow               (overflow_s3),
-        .underflow              (underflow_s3),
-        .inexact                (inexact_s3),
-        .invalid                (invalid_s3)
+            // addend_aligner
+            postalign_mant_addend_s1,
+            sticky_addend_s1
+        }
     );
 
-    localparam DATAW_STAGE4 = 32 + 4 + 4 + 4 + 4; // result, overflow, underflow, inexact, invalid
+    pipe_register #(
+        .DATAW(DATAW_STAGE1)
+    ) pipe_reg_stage1 (
+        .clk(clk),
+        .rst_n(rst_n),
+        .valid_in(pipeline_valid[1]),
+        .ready_in(pipeline_ready[1]),
+        .valid_out(pipeline_valid[2]),
+        .ready_out(pipeline_ready[2]),
+        .data_in({
+            // adder_tree
+            mix_s1,
+            c_dtype_s1,
+            ab_dtype_s1,
+            mode_s1,
+            a_sign_s1,
+            b_sign_s1,
+            sticky_prod_s1,
+            pp_s1[0],
+            pp_s1[1],
+
+            // addend_aligner
+            postalign_mant_addend_s1,
+            sticky_addend_s1
+        }),
+        .data_out({
+            // adder_tree
+            mix_s2,
+            c_dtype_s2,
+            ab_dtype_s2,
+            mode_s2,
+            a_sign_s2,
+            b_sign_s2,
+            sticky_prod_s2,
+            pp_s2[0],
+            pp_s2[1],
+
+            // addend_aligner
+            postalign_mant_addend_s2,
+            sticky_addend_s2
+        })
+    );
+
+    // stage 2 pipeline register
+    localparam DATAW_STAGE2 = $bits(
+        {
+            // addend_adder
+
+            a_sign_s2,
+            b_sign_s2,
+            c_sign_s2,
+            mode_s2,
+            sticky_addend_s2,
+
+
+            // final_adder
+            result_mant_s2,
+            result_sign_s2,
+
+            // lzc
+            lzc_s2,
+            no_one_s2
+        }
+    );
+
 
     pipe_register #(
-        .DATAW              (DATAW_STAGE4)
-    ) pipe_reg_stage4 (
-        .clk                (clk),
-        .rst_n              (rst_n),
-        .valid_in           (pipeline_valid[3]),
-        .ready_in           (pipeline_ready[3]),
-        .valid_out          (pipeline_valid[4]),
-        .ready_out          (pipeline_ready[4]),
-        .data_in            ({result_s3, overflow_s3, underflow_s3, inexact_s3, invalid_s3}),
-        .data_out           ({result, overflow, underflow, inexact, invalid})
+        .DATAW(DATAW_STAGE2)
+    ) pipe_reg_stage2 (
+        .clk(clk),
+        .rst_n(rst_n),
+        .valid_in(pipeline_valid[2]),
+        .ready_in(pipeline_ready[2]),
+        .valid_out(pipeline_valid[3]),
+        .ready_out(pipeline_ready[3]),
+        .data_in({
+            // addend_adder
+
+            a_sign_s2,
+            b_sign_s2,
+            c_sign_s2,
+            mode_s2,
+            sticky_addend_s2,
+
+
+            // final_adder
+            result_mant_s2,
+            result_sign_s2,
+
+            // lzc
+            lzc_s2,
+            no_one_s2
+        }),
+        .data_out({
+            // addend_adder
+
+            a_sign_s3,
+            b_sign_s3,
+            c_sign_s3,
+            mode_s3,
+            sticky_addend_s3,
+
+
+            // final_adder
+            result_mant_s3,
+            result_sign_s3,
+
+            // lzc
+            lzc_s3,
+            no_one_s3
+        })
+    );
+
+    // stage 4 pipeline register
+    localparam DATAW_STAGE3 = $bits({result_s3});
+
+    pipe_register #(
+        .DATAW(DATAW_STAGE3)
+    ) pipe_reg_stage3 (
+        .clk      (clk),
+        .rst_n    (rst_n),
+        .valid_in (pipeline_valid[3]),
+        .ready_in (pipeline_ready[3]),
+        .valid_out(pipeline_valid[4]),
+        .ready_out(pipeline_ready[4]),
+        .data_in  ({result_s3}),
+        .data_out ({result})
     );
 
 endmodule
